@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
 import { useApp } from '../context/AppContext'
 import UserHeader from '../components/UserHeader'
-import { R$, fmtDate, CAT_COLOR, CAT_ICON, MONTHS, todayStr } from '../utils/formatters'
+import { R$, fmtDate, CAT_COLOR, CAT_ICON, MONTHS, todayStr, byRecent } from '../utils/formatters'
 
 const RADIAN = Math.PI / 180
 const renderLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }) => {
@@ -91,13 +91,13 @@ function HealthTicker({ transactions }) {
 }
 
 export default function DashboardScreen() {
-  const { state, dispatch, updateTx } = useApp()
+  const { state, dispatch, updateTx, payCardBill } = useApp()
   const { transactions, selM, selY, goals, profile } = state
   const today = todayStr()
 
   const { budgets } = state
 
-  const { monthTxs, totalIncome, totalExpense, balance, prevBalance, cumulativeBalance, byCategory, overdue, dueToday, creditCardUnpaid, creditCardTotal, creditCardAll, last8 } = useMemo(() => {
+  const { monthTxs, totalIncome, totalExpense, balance, prevBalance, cumulativeBalance, byCategory, overdue, dueToday, openBills, last8 } = useMemo(() => {
     const monthTxs = transactions.filter(t => {
       const d = new Date(t.date + 'T12:00:00')
       return d.getMonth() + 1 === selM && d.getFullYear() === selY
@@ -120,9 +120,15 @@ export default function DashboardScreen() {
     })
     const overdue = monthTxs.filter(t => t.type === 'expense' && !t.paid && t.date <= today && t.account !== 'Cartão de Crédito')
     const dueToday = monthTxs.filter(t => t.type === 'expense' && !t.paid && t.date === today && t.account !== 'Cartão de Crédito')
-    const creditCardAll = monthTxs.filter(t => t.type === 'expense' && t.account === 'Cartão de Crédito')
-    const creditCardUnpaid = creditCardAll.filter(t => !t.paid)
-    const creditCardTotal = creditCardAll.reduce((s, t) => s + t.value, 0)
+    // Faturas em aberto: uma por mês, até o mês selecionado
+    const selYm = `${selY}-${String(selM).padStart(2, '0')}`
+    const bills = {}
+    transactions
+      .filter(t => t.type === 'expense' && t.account === 'Cartão de Crédito' && !t.paid && t.date.slice(0, 7) <= selYm)
+      .forEach(t => { (bills[t.date.slice(0, 7)] ||= []).push(t) })
+    const openBills = Object.entries(bills).sort((a, b) => a[0].localeCompare(b[0])).map(([ym, txs]) => ({
+      ym, ids: txs.map(t => t.id), total: txs.reduce((s, t) => s + t.value, 0),
+    }))
     // Saldo acumulado: usa start_month definido pelo usuário, ou created_at como fallback
     const appStartRaw = profile?.start_month
       ? profile.start_month + '-01'
@@ -144,8 +150,8 @@ export default function DashboardScreen() {
       monthTxs, totalIncome: inc, totalExpense: exp, balance: inc - exp,
       prevBalance: pInc - pExp, cumulativeBalance,
       byCategory, overdue, dueToday,
-      creditCardUnpaid, creditCardTotal, creditCardAll,
-      last8: [...monthTxs].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 8),
+      openBills,
+      last8: [...monthTxs].sort(byRecent).slice(0, 8),
     }
   }, [transactions, selM, selY, today])
 
@@ -259,35 +265,24 @@ export default function DashboardScreen() {
         )}
 
 
-        {/* Fatura do Cartão de Crédito */}
-        {creditCardAll.length > 0 && (
-          <div className="card" style={{ borderColor: creditCardUnpaid.length === 0 ? '#22c55e' : '#8b5cf6', borderWidth: 1, background: creditCardUnpaid.length === 0 ? 'rgba(34,197,94,0.05)' : 'rgba(139,92,246,0.06)' }}>
+        {/* Faturas do cartão em aberto — somem depois de pagas */}
+        {openBills.map(bill => (
+          <div key={bill.ym} className="card" style={{ borderColor: '#8b5cf6', borderWidth: 1, background: 'rgba(139,92,246,0.06)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
               <div>
-                <div className="card-title" style={{ color: creditCardUnpaid.length === 0 ? '#4ade80' : '#a78bfa', marginBottom: 2 }}>💳 Fatura do Cartão</div>
-                <div style={{ fontSize: 11, color: 'var(--cinza)' }}>
-                  {creditCardAll.length} lançamento{creditCardAll.length > 1 ? 's' : ''} •{' '}
-                  {creditCardUnpaid.length === 0
-                    ? <span style={{ color: '#4ade80', fontWeight: 600 }}>✅ Fatura paga</span>
-                    : <span style={{ color: '#f87171' }}>{creditCardUnpaid.length} em aberto</span>
-                  }
-                </div>
+                <div className="card-title" style={{ color: '#a78bfa', marginBottom: 2 }}>💳 Fatura de {MONTHS[Number(bill.ym.slice(5)) - 1]} {bill.ym.slice(0, 4)}</div>
+                <div style={{ fontSize: 11, color: '#f87171' }}>{bill.ids.length} em aberto</div>
               </div>
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 20, fontWeight: 700, color: creditCardUnpaid.length === 0 ? '#4ade80' : '#c4b5fd' }}>{R$(creditCardTotal)}</div>
-                <div style={{ fontSize: 10, color: 'var(--cinza)' }}>total da fatura</div>
-              </div>
+              <div style={{ fontSize: 20, fontWeight: 700, color: '#c4b5fd' }}>{R$(bill.total)}</div>
             </div>
-            {creditCardUnpaid.length > 0 && (
-              <button
-                onClick={() => payCardBill(creditCardUnpaid.map(t => t.id))}
-                style={{ width: '100%', background: 'linear-gradient(135deg, #7c3aed, #5b21b6)', border: 'none', color: '#fff', borderRadius: 10, padding: '12px', fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
-              >
-                ✅ Pagar Fatura — {R$(creditCardTotal)}
-              </button>
-            )}
+            <button
+              onClick={() => { if (window.confirm(`Pagar a fatura de ${R$(bill.total)}?`)) payCardBill(bill.ids) }}
+              style={{ width: '100%', background: 'linear-gradient(135deg, #7c3aed, #5b21b6)', border: 'none', color: '#fff', borderRadius: 10, padding: '12px', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}
+            >
+              ✅ Pagar Fatura — {R$(bill.total)}
+            </button>
           </div>
-        )}
+        ))}
 
         {/* Alertas de Orçamento */}
         {budgetAlerts.length > 0 && (
