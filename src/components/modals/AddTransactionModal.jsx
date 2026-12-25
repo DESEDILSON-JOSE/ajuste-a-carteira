@@ -53,6 +53,7 @@ export default function AddTransactionModal() {
     return { description: '', value: '', date: defaultDate, category: 'Alimentação', account: 'Dinheiro', paid: true, notes: '', installments: 1, person: '' }
   })
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [showPresets, setShowPresets] = useState(true)
 
   const close = () => dispatch({ type: 'SET_MODAL', modal: null })
@@ -67,10 +68,13 @@ export default function AddTransactionModal() {
   const members = state.profile?.members || []
 
   const handleSave = async () => {
-    if (!form.value || !form.description) return
-    setLoading(true)
     const baseVal = parseFloat(form.value) || 0
-    await addTx({
+    if (!(baseVal > 0)) return setError('Digite o valor.')
+    if (!form.description.trim()) return setError('Escreva a descrição.')
+    if (!form.date) return setError('Escolha a data.')
+    setError('')
+    setLoading(true)
+    const ok = await addTx({
       type,
       description: form.description,
       value: baseVal,
@@ -84,7 +88,8 @@ export default function AddTransactionModal() {
       spending_type: null,
     })
     setLoading(false)
-    close()
+    if (ok) close()
+    else setError('Não foi possível salvar. Confira a internet e tente de novo.')
   }
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
@@ -221,6 +226,8 @@ export default function AddTransactionModal() {
             <label className="label">Notas (opcional)</label>
             <input className="input" placeholder="Observações..." value={form.notes} onChange={e => set('notes', e.target.value)} />
           </div>
+
+          {error && <div role="alert" style={{ fontSize: 13, fontWeight: 600, color: '#fca5a5', background: 'rgba(239,68,68,0.15)', borderRadius: 8, padding: '8px 10px' }}>{error}</div>}
 
           <div className="g2" style={{ marginTop: 4 }}>
             <button className="btn btn-ghost btn-full" onClick={close}>Cancelar</button>
