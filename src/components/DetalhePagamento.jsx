@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import FechamentoCartao from './FechamentoCartao'
+import { CARTAO, periodoDa } from '../utils/fatura'
 import { R$, CAT_ICON, fmtDate, ACCOUNT_ICON } from '../utils/formatters'
 
 // Sempre aparecem; as outras formas só quando têm lançamento no período
@@ -31,7 +33,7 @@ function Lista({ titulo, itens, cor, sinal }) {
   )
 }
 
-export default function DetalhePagamento({ txs }) {
+export default function DetalhePagamento({ txs, fatura }) {
   const [aberta, setAberta] = useState(null)
   const conta = (t) => t.account || 'Dinheiro'
   const outras = [...new Set(txs.map(conta))].filter(c => !PRINCIPAIS.includes(c))
@@ -48,6 +50,8 @@ export default function DetalhePagamento({ txs }) {
     <div className="card">
       <div className="card-title">💳 Por Tipo de Pagamento</div>
       <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 10 }}>Toque em uma forma para ver o que foi gasto.</div>
+      {fatura && <FechamentoCartao />}
+      {fatura?.dia && <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 10 }}>Cartão de Crédito: fatura que fecha {periodoDa(fatura.ym, fatura.dia).fecha}, {periodoDa(fatura.ym, fatura.dia).texto}.</div>}
       <div className="g2">
         {[...PRINCIPAIS, ...outras].map(nome => {
           const lista = txs.filter(t => conta(t) === nome)
