@@ -3,7 +3,21 @@ export const R$ = v =>
 
 export const pct = (v, d = 1) => `${Number(v || 0).toFixed(d)}%`
 
-export const todayStr = () => new Date().toISOString().split('T')[0]
+// Data no fuso do aparelho (toISOString usa o horário de Londres e adianta o dia à noite)
+export const toDateStr = d =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+export const todayStr = () => toDateStr(new Date())
+
+// Soma meses sem pular mês (31/01 + 1 = 28/02)
+export const addMonths = (d, n) => {
+  const last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0).getDate()
+  return new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), last), 12)
+}
+
+// Mais recente primeiro; no mesmo dia, o último lançado fica em cima
+export const byRecent = (a, b) =>
+  b.date.localeCompare(a.date) || String(b.created_at || '').localeCompare(String(a.created_at || ''))
 
 export const fmtDate = d =>
   d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) : ''
