@@ -1,6 +1,7 @@
 import { createContext, useContext, useReducer, useEffect, useCallback } from 'react'
 import { authAPI, profileAPI, txAPI, goalsAPI, lotsAPI, vplAPI, budgetsAPI } from '../utils/api'
 import { syncLotMeta } from '../utils/lotMeta'
+import { podeLancar } from '../utils/duplicados'
 import { SEED_GOALS_TEMPLATE } from '../utils/seedData'
 import { translateError, todayStr, toDateStr, addMonths } from '../utils/formatters'
 
@@ -265,6 +266,11 @@ export function AppProvider({ children }) {
   }
 
   const addFixo = async (fixoData) => {
+    const hoje = todayStr().substring(0, 7)
+    if (!podeLancar(state.transactions, { type: 'expense', description: fixoData.description, value: fixoData.value, month: hoje })) {
+      addToast('Essa conta já está registrada', 'error')
+      return false
+    }
     const year = new Date().getFullYear()
     const rid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36))
     const daysInMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
@@ -287,6 +293,11 @@ export function AppProvider({ children }) {
   }
 
   const addReceitaFixa = async (data) => {
+    const hoje = todayStr().substring(0, 7)
+    if (!podeLancar(state.transactions, { type: 'income', description: data.description, value: data.value, month: hoje })) {
+      addToast('Essa conta já está registrada', 'error')
+      return false
+    }
     const year = new Date().getFullYear()
     const rid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36))
     const daysInMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
