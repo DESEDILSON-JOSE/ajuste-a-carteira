@@ -115,7 +115,7 @@ export function AppProvider({ children }) {
         profileAPI.get(userId),
         txAPI.getAll(userId),
         goalsAPI.getAll(userId),
-        lotsAPI.getAll(userId, todayStr().slice(0, 7)),
+        lotsAPI.getAll(userId),
         vplAPI.getAll(userId),
         budgetsAPI.getAll(userId),
       ])
@@ -144,6 +144,8 @@ export function AppProvider({ children }) {
       }
       dispatch({ type: 'SET_GOALS', goals: finalGoals })
       dispatch({ type: 'SET_LOTS', lots: lots || [] })
+      // todos os lotes ficam visíveis; abre no mais recente
+      dispatch({ type: 'SET_LOT_IDX', idx: Math.max(0, (lots?.length || 0) - 1) })
       dispatch({ type: 'SET_VPL', projects: vpls || [] })
       dispatch({ type: 'SET_BUDGETS', budgets: budgets || [] })
     } catch (err) {
@@ -450,11 +452,11 @@ export function AppProvider({ children }) {
     catch (err) { addToast('Erro ao excluir', 'error') }
   }
 
-  const addWorker = async (lotIdx, name) => {
-    const lot = state.lots[lotIdx]
+  const addWorker = async (lotIdx, name, lotId) => {
     try {
-      const worker = await lotsAPI.addWorker({ lot_id: lot.id, user_id: state.user.id, name })
+      const worker = await lotsAPI.addWorker({ lot_id: lotId || state.lots[lotIdx].id, user_id: state.user.id, name })
       dispatch({ type: 'ADD_LOT_WORKER', lotIdx, worker: { ...worker, worker_items: [] } })
+      return worker
     } catch (err) { addToast(err.message, 'error') }
   }
 
