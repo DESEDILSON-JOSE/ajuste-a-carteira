@@ -7,6 +7,7 @@ import { dreAPI, vplAPI } from '../utils/api'
 import { bizAPI } from '../utils/bizAPI'
 import { LOT_META_EVENT, readLotMeta, writeLotMeta, lotMonth, lotTotalOf, sameName, teamFromLots } from '../utils/lotMeta'
 import FaccaoTotal from '../components/FaccaoTotal'
+import useFaccaoReceita from '../utils/faccaoReceita'
 import PctSummary from '../components/PctSummary'
 
 // ─── CONSTANTS ──────────────────────────────────────────────
@@ -1055,7 +1056,7 @@ function LotInfoCard({ lot, lotIdx }) {
 
 // ─── FACÇÕES TAB ─────────────────────────────────────────────
 function FaccoesTab({ lot, lotIdx }) {
-  const { state: appState, updateLot, addLotItem, updateLotItem, deleteItem, addExpense, updateExpense, deleteExpense, addTx, deleteTx, addToast } = useApp()
+  const { state: appState, updateLot, addLotItem, updateLotItem, deleteItem, addExpense, updateExpense, deleteExpense, addToast } = useApp()
   const [expenseDrafts, setExpenseDrafts] = useState({})
   const [itemsView, setItemsView] = useState('lote')  // 'lote' | 'mes'
   const [meta, saveMeta] = useLotMeta(lot.id)
@@ -1085,81 +1086,6 @@ function FaccoesTab({ lot, lotIdx }) {
   }, 0)
 
   const setItemField = (item, key, val) => updateLotItem(lotIdx, item.id, { [key]: val })
-
-  // Worker income toggle: só salva no meta, sem criar transação real
-  const workerIncome = meta.worker_income || {}
-  const workerTxIds = meta.worker_tx_ids || {}
-
-  const calcWorkerValue = (workerId) => {
-    const lotTotal = (parseInt(meta.qtd_pecas) || 0) * (parseFloat(meta.valor_unitario) || 0)
-    const pct = parseFloat((meta.worker_pcts || {})[workerId]) || 0
-    return Math.round(lotTotal * pct / 100 * 100) / 100
-  }
-
-  // Sincroniza participantes já marcados como receita mas sem tx_id
-  const pendingSync = workers.filter(w =>
-    (meta.worker_income || {})[w.id] === true && !(meta.worker_tx_ids || {})[w.id]
-  )
-  useEffect(() => {
-    if (!pendingSync.length) return
-    let cancelled = false
-    ;(async () => {
-      const updatedTxIds = { ...(meta.worker_tx_ids || {}) }
-      for (const w of pendingSync) {
-        if (cancelled) return
-        const val = calcWorkerValue(w.id)
-        const saved = await addTx({
-          type: 'income',
-          description: `Facção – ${w.name}${lot?.description ? ' (' + lot.description + ')' : ''}`,
-          value: val > 0 ? val : 0,
-          date: todayStr(),
-          category: 'Negócio',
-          account: 'Pix',
-          paid: true,
-          notes: 'Receita de facção',
-        })
-        if (saved?.id) updatedTxIds[w.id] = saved.id
-      }
-      if (!cancelled) {
-        saveMeta({ worker_tx_ids: updatedTxIds })
-        addToast(`Receita de ${pendingSync.length} participante(s) lançada`)
-      }
-    })()
-    return () => { cancelled = true }
-  }, [pendingSync.length]) // eslint-disable-line
-
-  const toggleWorkerIncome = async (w, newState) => {
-    if (newState) {
-      const workerVal = calcWorkerValue(w.id)
-      const lot = appState.lots[lotIdx]
-      const saved = await addTx({
-        type: 'income',
-        description: `Facção – ${w.name}${lot?.description ? ' (' + lot.description + ')' : ''}`,
-        value: workerVal > 0 ? workerVal : 0,
-        date: todayStr(),
-        category: 'Negócio',
-        account: 'Pix',
-        paid: true,
-        notes: 'Receita de facção',
-      })
-      const txId = saved?.id
-      saveMeta({
-        worker_income: { ...workerIncome, [w.id]: true },
-        worker_tx_ids: { ...workerTxIds, [w.id]: txId || null },
-      })
-      addToast(`${w.name} incluído na receita do mês`)
-    } else {
-      const txId = workerTxIds[w.id]
-      if (txId) deleteTx(txId)
-      const updatedTxIds = { ...workerTxIds }
-      delete updatedTxIds[w.id]
-      saveMeta({
-        worker_income: { ...workerIncome, [w.id]: false },
-        worker_tx_ids: updatedTxIds,
-      })
-      addToast(`${w.name} removido da receita do mês`)
-    }
-  }
 
   return (
     <div>
@@ -1315,7 +1241,6 @@ function FaccoesTab({ lot, lotIdx }) {
           const pct = parseFloat(workerPcts[w.id] || 0)
           const earned = (pct / 100) * lotTotal
           const monthEarned = monthEarnedBy(w.name)
-          const isIncome = !!workerIncome[w.id]
           return (
             <div key={w.id} style={{ marginBottom: 10, padding: '10px 12px', background: 'rgba(255,255,255,0.04)', borderRadius: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -1330,12 +1255,6 @@ function FaccoesTab({ lot, lotIdx }) {
                 <div style={{ fontSize: 11, color: '#94a3b8' }}>
                   Mês acumulado: <span style={{ color: '#60a5fa', fontWeight: 600 }}>{R$(monthEarned)}</span>
                 </div>
-                <button
-                  onClick={() => toggleWorkerIncome(w, !isIncome)}
-                  style={{ fontSize: 11, padding: '4px 12px', borderRadius: 20, border: 'none', cursor: 'pointer', background: isIncome ? 'rgba(74,222,128,0.2)' : 'rgba(255,255,255,0.08)', color: isIncome ? '#4ade80' : '#94a3b8', fontWeight: isIncome ? 700 : 400 }}
-                >
-                  {isIncome ? '💰 Receita ativa' : '➕ Receita mensal'}
-                </button>
               </div>
             </div>
           )
@@ -1343,7 +1262,7 @@ function FaccoesTab({ lot, lotIdx }) {
 
         {workers.length > 0 && <PctSummary pcts={workers.map(w => workerPcts[w.id])} total={lotTotal} />}
 
-        <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 8, textAlign: 'center' }}>Para cadastrar ou mudar porcentagem, use a guia 👥 Facção Total</div>
+        <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 8, textAlign: 'center' }}>Porcentagem e envio para Receitas: guia 👥 Facção Total</div>
       </div>
 
       {(lotTotal > 0 || totalProd > 0) && (
@@ -1686,6 +1605,7 @@ function VplTab({ userId }) {
 export default function NegocioScreen() {
   const { state, dispatch, addLot, addWorker, addToast } = useApp()
   const savedTeam = state.profile?.faccao_team || []
+  useFaccaoReceita()
   const { lots, activeLotIdx, activeNegTab, user } = state
   const [newLotName, setNewLotName] = useState('')
   const [newLotClient, setNewLotClient] = useState('')
