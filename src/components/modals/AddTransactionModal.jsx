@@ -44,6 +44,8 @@ const PRESETS_INCOME = [
   { icon: '🎯', label: 'Bônus', category: 'Renda Extra', hint: 'Comissão / 13º / PLR' },
 ]
 
+import { podeLancar } from '../../utils/duplicados'
+
 export default function AddTransactionModal() {
   const { dispatch, addTx, state } = useApp()
   const [type, setType] = useState('expense')
@@ -73,6 +75,9 @@ export default function AddTransactionModal() {
     if (!form.description.trim()) return setError('Escreva a descrição.')
     if (!form.date) return setError('Escolha a data.')
     setError('')
+    const parcelas = isCredit && form.installments > 1 ? form.installments : 1
+    if (!podeLancar(state.transactions, { type, description: form.description, value: Math.round((baseVal / parcelas) * 100) / 100, month: form.date.substring(0, 7) }))
+      return setError('Não lancei de novo: essa conta já está registrada.')
     setLoading(true)
     const ok = await addTx({
       type,
