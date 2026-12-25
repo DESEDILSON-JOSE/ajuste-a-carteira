@@ -1,5 +1,6 @@
 import { createContext, useContext, useReducer, useEffect, useCallback } from 'react'
 import { authAPI, profileAPI, txAPI, goalsAPI, lotsAPI, vplAPI, budgetsAPI } from '../utils/api'
+import { syncLotMeta } from '../utils/lotMeta'
 import { SEED_GOALS_TEMPLATE } from '../utils/seedData'
 import { translateError, todayStr, toDateStr, addMonths } from '../utils/formatters'
 
@@ -143,6 +144,7 @@ export function AppProvider({ children }) {
         finalGoals = seeded.filter(Boolean)
       }
       dispatch({ type: 'SET_GOALS', goals: finalGoals })
+      syncLotMeta(lots)
       dispatch({ type: 'SET_LOTS', lots: lots || [] })
       // todos os lotes ficam visíveis; abre no mais recente
       dispatch({ type: 'SET_LOT_IDX', idx: Math.max(0, (lots?.length || 0) - 1) })
@@ -376,6 +378,14 @@ export function AppProvider({ children }) {
     catch (err) { addToast('Erro ao excluir', 'error') }
   }
 
+  const saveTeam = async (team) => {
+    try {
+      await profileAPI.update(state.user.id, { faccao_team: team })
+      dispatch({ type: 'SET_PROFILE', profile: { ...state.profile, faccao_team: team } })
+      return true
+    } catch (err) { addToast('Não salvou os participantes: ' + err.message, 'error'); return false }
+  }
+
   const addLot = async (name) => {
     try {
       const month = todayStr().slice(0, 7)
@@ -557,7 +567,7 @@ export function AppProvider({ children }) {
     addTx, updateTx, deleteTx, payCardBill, addFixo, deleteRecurringGroup, updateFixo, addReceitaFixa,
     saveBudget, deleteBudget,
     updateGoal, deleteGoal,
-    addLot, updateLot, deleteLot,
+    addLot, updateLot, deleteLot, saveTeam,
     addLotItem, updateLotItem, deleteItem,
     addExpense, updateExpense, deleteExpense,
     addWorker, updateWorker, deleteWorker, updateWorkerItem,
