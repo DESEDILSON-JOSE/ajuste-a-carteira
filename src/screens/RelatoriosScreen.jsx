@@ -4,6 +4,8 @@ import { useApp } from '../context/AppContext'
 import { R$, pct, CAT_COLOR, CAT_ICON, CATS_EXPENSE, MONTHS, fmtDate, ACCOUNTS, ACCOUNT_ICON, toDateStr } from '../utils/formatters'
 import { profileAPI } from '../utils/api'
 import DetalhePagamento from '../components/DetalhePagamento'
+import FechamentoCartao from '../components/FechamentoCartao'
+import { CARTAO, faturaDe, periodoDa } from '../utils/fatura'
 
 // ─── 7 DIAS ────────────────────────────────────────────────
 function SevenDaysTab({ transactions }) {
@@ -116,6 +118,15 @@ function MensalTab({ transactions }) {
     return { monthTxs, prevTxs, inc, exp, byCategory }
   }, [transactions, selM, selY])
 
+  const { state } = useApp()
+  const fechamento = state.profile?.card_closing_day || null
+  // só o cartão segue o fechamento; os totais do mês continuam pelo calendário
+  const ymSel = `${selY}-${String(selM).padStart(2, '0')}`
+  const txsPagamento = [
+    ...monthTxs.filter(t => t.account !== CARTAO),
+    ...transactions.filter(t => t.account === CARTAO && faturaDe(t.date, fechamento) === ymSel),
+  ]
+
   const prevExp = prevTxs.filter(t => t.type === 'expense').reduce((s, t) => s + t.value, 0)
   const savingRate = inc > 0 ? ((inc - exp) / inc * 100) : 0
   const catData = Object.entries(byCategory).sort((a, b) => b[1] - a[1])
@@ -162,7 +173,7 @@ function MensalTab({ transactions }) {
         </div>
       )}
 
-      <DetalhePagamento txs={monthTxs} />
+      <DetalhePagamento txs={txsPagamento} fatura={{ ym: `${selY}-${String(selM).padStart(2, '0')}`, dia: fechamento }} />
 
       <button className="btn btn-ghost btn-full" onClick={() => window.print()}>🖨️ Imprimir</button>
     </div>
@@ -707,6 +718,9 @@ function ContasTab({ transactions }) {
     'Cartão de Débito': '#facc15',
   }
 
+  const { state } = useApp()
+  const fechamento = state.profile?.card_closing_day || null
+
   const { byAccount, totals } = useMemo(() => {
     const filtered = viewMode === 'mensal'
       ? transactions.filter(t => {
@@ -718,9 +732,15 @@ function ContasTab({ transactions }) {
           return d.getFullYear() === selY
         })
 
+    // no mensal, o cartão segue a fatura (dia de fechamento)
+    const ymSel = `${selY}-${String(selM).padStart(2, '0')}`
+    const porForma = viewMode === 'mensal'
+      ? [...filtered.filter(t => t.account !== CARTAO), ...transactions.filter(t => t.account === CARTAO && faturaDe(t.date, fechamento) === ymSel)]
+      : filtered
+
     const byAccount = {}
     ACCOUNTS.forEach(a => { byAccount[a] = { inc: 0, exp: 0, txs: [] } })
-    filtered.forEach(t => {
+    porForma.forEach(t => {
       const acc = t.account || 'Dinheiro'
       if (!byAccount[acc]) byAccount[acc] = { inc: 0, exp: 0, txs: [] }
       if (t.type === 'income') byAccount[acc].inc += t.value
@@ -734,7 +754,7 @@ function ContasTab({ transactions }) {
     }
 
     return { byAccount, totals }
-  }, [transactions, selM, selY, viewMode])
+  }, [transactions, selM, selY, viewMode, fechamento])
 
   // Sort: accounts with transactions first, then by total movement desc
   const accountEntries = Object.entries(byAccount).sort((a, b) => {
@@ -743,6 +763,8 @@ function ContasTab({ transactions }) {
     if (bHas !== aHas) return bHas - aHas
     return (b[1].inc + b[1].exp) - (a[1].inc + a[1].exp)
   })
+
+  const totalFormas = Object.values(byAccount).reduce((s, d) => s + d.exp, 0)
 
   return (
     <div>
@@ -782,11 +804,18 @@ function ContasTab({ transactions }) {
       </div>
 
       {/* Chart: despesas por forma de pagamento */}
-      {totals.exp > 0 && (
+      {viewMode === 'mensal' && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <FechamentoCartao />
+          {fechamento && <div style={{ fontSize: 12, color: '#94a3b8' }}>Cartão de Crédito: {periodoDa(`${selY}-${String(selM).padStart(2, '0')}`, fechamento).texto}.</div>}
+        </div>
+      )}
+
+      {totalFormas > 0 && (
         <div className="card" style={{ marginBottom: 16 }}>
           <div className="card-title" style={{ marginBottom: 12 }}>💳 Despesas por Forma de Pagamento</div>
           {accountEntries.filter(([, d]) => d.exp > 0).map(([accName, data]) => {
-            const pctVal = totals.exp > 0 ? (data.exp / totals.exp) * 100 : 0
+            const pctVal = totalFormas > 0 ? (data.exp / totalFormas) * 100 : 0
             const color = ACC_COLOR[accName] || '#94a3b8'
             const icon = ACCOUNT_ICON[accName] || '💳'
             return (
