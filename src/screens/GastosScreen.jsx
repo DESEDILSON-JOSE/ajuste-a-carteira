@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext'
 import { R$, todayStr, MONTHS } from '../utils/formatters'
 import { txAPI } from '../utils/api'
 
+import { podeLancar } from '../utils/duplicados'
 const TABS = [
   {
     id: 'essencial',
@@ -53,7 +54,7 @@ const CATS = [
 
 export default function GastosScreen() {
   const { state, addTx, deleteTx, addToast } = useApp()
-  const { txs } = state
+  const { transactions: txs } = state
 
   const now = new Date()
   const [month, setMonth] = useState(now.getMonth())
@@ -90,6 +91,8 @@ export default function GastosScreen() {
 
   const handleAdd = async () => {
     if (!form.desc.trim() || !form.value) return addToast('Preencha descrição e valor', 'error')
+    if (!podeLancar(state.transactions, { type: 'expense', description: form.desc, value: form.value, month: form.date.substring(0, 7) }))
+      return addToast('Essa conta já está registrada', 'error')
     setSaving(true)
     try {
       await addTx({

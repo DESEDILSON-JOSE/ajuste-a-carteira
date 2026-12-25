@@ -42,7 +42,7 @@ function GastosFixosTabP() {
   const handleSave = async () => {
     if (!form.description || !form.value) return
     setSaving(true)
-    await addFixo({ ...form, value: parseFloat(form.value) })
+    if (await addFixo({ ...form, value: parseFloat(form.value) }) === false) return setSaving(false)
     setSaving(false)
     setForm({ description: '', value: '', category: 'Habitação', dueDay: 5 })
     setShowForm(false)
@@ -207,7 +207,7 @@ function ReceitaPrevistaTab() {
   const handleSave = async () => {
     if (!form.description || !form.value) return
     setSaving(true)
-    await addReceitaFixa({ ...form, value: parseFloat(form.value) })
+    if (await addReceitaFixa({ ...form, value: parseFloat(form.value) }) === false) return setSaving(false)
     setSaving(false)
     setForm({ description: '', value: '', category: 'Salário', receiveDay: 5 })
     setShowForm(false)
