@@ -234,7 +234,7 @@ export function AppProvider({ children }) {
         const saved = await txAPI.add(newTx)
         dispatch({ type: 'ADD_TX', tx: saved })
         addToast(`Salvo em ${tx.date.split('-').reverse().join('/')}`)
-        return true
+        return saved
       }
     } catch (err) { addToast('Não salvou: ' + err.message, 'error'); return false }
   }
