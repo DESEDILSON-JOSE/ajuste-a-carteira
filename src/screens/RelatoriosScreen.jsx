@@ -5,7 +5,7 @@ import { R$, pct, CAT_COLOR, CAT_ICON, CATS_EXPENSE, MONTHS, fmtDate, ACCOUNTS, 
 import { profileAPI } from '../utils/api'
 import DetalhePagamento from '../components/DetalhePagamento'
 import FechamentoCartao from '../components/FechamentoCartao'
-import { CARTAO, faturaDe, periodoDa } from '../utils/fatura'
+import { CARTAO, faturaDoLancamento, periodoDa } from '../utils/fatura'
 
 // ─── 7 DIAS ────────────────────────────────────────────────
 function SevenDaysTab({ transactions }) {
@@ -124,7 +124,7 @@ function MensalTab({ transactions }) {
   const ymSel = `${selY}-${String(selM).padStart(2, '0')}`
   const txsPagamento = [
     ...monthTxs.filter(t => t.account !== CARTAO),
-    ...transactions.filter(t => t.account === CARTAO && faturaDe(t.date, fechamento) === ymSel),
+    ...transactions.filter(t => t.account === CARTAO && faturaDoLancamento(t, fechamento) === ymSel),
   ]
 
   const prevExp = prevTxs.filter(t => t.type === 'expense').reduce((s, t) => s + t.value, 0)
@@ -735,7 +735,7 @@ function ContasTab({ transactions }) {
     // no mensal, o cartão segue a fatura (dia de fechamento)
     const ymSel = `${selY}-${String(selM).padStart(2, '0')}`
     const porForma = viewMode === 'mensal'
-      ? [...filtered.filter(t => t.account !== CARTAO), ...transactions.filter(t => t.account === CARTAO && faturaDe(t.date, fechamento) === ymSel)]
+      ? [...filtered.filter(t => t.account !== CARTAO), ...transactions.filter(t => t.account === CARTAO && faturaDoLancamento(t, fechamento) === ymSel)]
       : filtered
 
     const byAccount = {}
@@ -807,7 +807,7 @@ function ContasTab({ transactions }) {
       {viewMode === 'mensal' && (
         <div className="card" style={{ marginBottom: 16 }}>
           <FechamentoCartao />
-          {fechamento && <div style={{ fontSize: 12, color: '#94a3b8' }}>Cartão de Crédito: {periodoDa(`${selY}-${String(selM).padStart(2, '0')}`, fechamento).texto}.</div>}
+          {fechamento && <div style={{ fontSize: 12, color: '#94a3b8' }}>Cartão de Crédito: {periodoDa(`${selY}-${String(selM).padStart(2, '0')}`, fechamento).texto}, mais as parcelas e fixos do mês.</div>}
         </div>
       )}
 

@@ -3,7 +3,7 @@ import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
 import { useApp } from '../context/AppContext'
 import UserHeader from '../components/UserHeader'
 import FechamentoCartao from '../components/FechamentoCartao'
-import { CARTAO, faturaDe, periodoDa, somaMes } from '../utils/fatura'
+import { CARTAO, faturaDoLancamento, periodoDa, somaMes } from '../utils/fatura'
 import { R$, fmtDate, CAT_COLOR, CAT_ICON, MONTHS, todayStr, byRecent } from '../utils/formatters'
 
 const RADIAN = Math.PI / 180
@@ -129,7 +129,7 @@ export default function DashboardScreen() {
     transactions
       .filter(t => t.type === 'expense' && t.account === CARTAO && !t.paid)
       .forEach(t => {
-        const ym = faturaDe(t.date, fechamento)
+        const ym = faturaDoLancamento(t, fechamento)
         // além do mês escolhido, mostra a fatura seguinte se o período dela já começou
         const seguinte = fechamento && ym === somaMes(selYm, 1) && periodoDa(ym, fechamento).inicio <= today
         if (ym <= selYm || seguinte) (bills[ym] ||= []).push(t)
@@ -281,7 +281,7 @@ export default function DashboardScreen() {
               <div>
                 <div className="card-title" style={{ color: '#a78bfa', marginBottom: 2 }}>💳 Fatura de {MONTHS[Number(bill.ym.slice(5)) - 1]} {bill.ym.slice(0, 4)}</div>
                 <div style={{ fontSize: 11, color: '#f87171' }}>{bill.ids.length} em aberto</div>
-                {bill.periodo && <div style={{ fontSize: 11, color: '#94a3b8' }}>Fecha {bill.periodo.fecha} · {bill.periodo.texto}</div>}
+                {bill.periodo && <div style={{ fontSize: 11, color: '#94a3b8' }}>Fecha {bill.periodo.fecha} · dia a dia: {bill.periodo.texto} + parcelas do mês</div>}
               </div>
               <div style={{ fontSize: 20, fontWeight: 700, color: '#c4b5fd' }}>{R$(bill.total)}</div>
             </div>

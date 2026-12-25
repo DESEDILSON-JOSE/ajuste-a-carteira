@@ -15,6 +15,12 @@ export const faturaDe = (data, dia) => {
   return Number(data.slice(8, 10)) <= diaNoMes(ym, dia) ? ym : somaMes(ym, 1)
 }
 
+// Parcelas e fixos ficam na fatura do próprio mês. O fechamento só separa as compras do dia a dia.
+export const parcelaOuFixo = (t) =>
+  t.recurring || Number(t.installments) > 1 || Number(t.installment_total) > 1 || /\(\d+\/\d+\)\s*$/.test(t.description || '')
+
+export const faturaDoLancamento = (t, dia) => faturaDe(t.date, parcelaOuFixo(t) ? null : dia)
+
 export const periodoDa = (ym, dia) => {
   const antes = somaMes(ym, -1)
   const inicio = new Date(iso(antes, diaNoMes(antes, dia)) + 'T12:00:00')
