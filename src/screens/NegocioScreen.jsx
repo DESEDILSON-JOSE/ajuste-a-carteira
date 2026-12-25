@@ -886,18 +886,26 @@ function ClientesTab({ biz }) {
 // ─── LOT META (localStorage) ───────────────────────────────
 const LOT_STATUS_OPTIONS = ['Em Produção', 'Aguardando', 'Pronto para Entregar', 'Entregue']
 
+const LOT_META_EVENT = 'lot-meta-changed'
+const readLotMeta = (lotId) => {
+  try { return JSON.parse(localStorage.getItem(`lot_meta_${lotId}`) || '{}') } catch (e) { return {} }
+}
+const writeLotMeta = (lotId, updates) => {
+  const next = { ...readLotMeta(lotId), ...updates }
+  try { localStorage.setItem(`lot_meta_${lotId}`, JSON.stringify(next)) } catch {}
+  window.dispatchEvent(new Event(LOT_META_EVENT))
+  return next
+}
+
+// Todos os cartões do lote releem os dados quando qualquer um deles salva
 function useLotMeta(lotId) {
-  const key = `lot_meta_${lotId}`
-  const read = () => {
-    try { return JSON.parse(localStorage.getItem(key) || '{}') } catch (e) { return {} }
-  }
-  const [meta, setMetaState] = useState(read)
-  const save = (updates) => {
-    const next = { ...meta, ...updates }
-    try { localStorage.setItem(key, JSON.stringify(next)) } catch {}
-    setMetaState(next)
-  }
-  return [meta, save]
+  const [, setVersion] = useState(0)
+  useEffect(() => {
+    const refresh = () => setVersion(v => v + 1)
+    window.addEventListener(LOT_META_EVENT, refresh)
+    return () => window.removeEventListener(LOT_META_EVENT, refresh)
+  }, [])
+  return [readLotMeta(lotId), (updates) => writeLotMeta(lotId, updates)]
 }
 
 function LotInfoCard({ lot, lotIdx }) {
@@ -1055,10 +1063,22 @@ function LotInfoCard({ lot, lotIdx }) {
 }
 
 
+function PctSummary({ pcts, total }) {
+  const used = Math.round(pcts.reduce((s, p) => s + (parseFloat(p) || 0), 0) * 100) / 100
+  const left = Math.round((100 - used) * 100) / 100
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, fontSize: 12, padding: '8px 12px', borderRadius: 8, background: left < 0 ? 'rgba(239,68,68,0.12)' : 'rgba(255,255,255,0.05)', color: left < 0 ? '#f87171' : '#94a3b8' }}>
+      <span>Distribuído: <strong>{used}%</strong>{total > 0 && ` (${R$(total * used / 100)})`}</span>
+      <span>{left < 0 ? `⚠️ Passou ${-left}% de 100%` : <>Sobra: <strong>{left}%</strong>{total > 0 && ` (${R$(total * left / 100)})`}</>}</span>
+    </div>
+  )
+}
+
 // ─── FACÇÕES TAB ─────────────────────────────────────────────
 function FaccoesTab({ lot, lotIdx }) {
   const { state: appState, updateLot, addLotItem, updateLotItem, deleteItem, addExpense, updateExpense, deleteExpense, addWorker, deleteWorker, addTx, deleteTx, addToast } = useApp()
   const [newWorkerName, setNewWorkerName] = useState('')
+  const [newWorkerPct, setNewWorkerPct] = useState('')
   const [expenseDrafts, setExpenseDrafts] = useState({})
   const [itemsView, setItemsView] = useState('lote')  // 'lote' | 'mes'
   const [meta, saveMeta] = useLotMeta(lot.id)
@@ -1086,7 +1106,7 @@ function FaccoesTab({ lot, lotIdx }) {
       try { return { lot: l, meta: JSON.parse(localStorage.getItem(`lot_meta_${l.id}`) || '{}') } }
       catch (e) { return { lot: l, meta: {} } }
     }).filter(({ meta: m }) => (m.entry_date || '').substring(0, 7) === curMonth)
-  }, [appState.lots, curMonth])
+  }, [appState.lots, curMonth, meta.entry_date, meta.qtd_pecas, meta.valor_unitario, meta.client])
 
   // Monthly earnings per worker across all lots
   const monthlyEarnings = useMemo(() => {
@@ -1103,7 +1123,7 @@ function FaccoesTab({ lot, lotIdx }) {
       } catch (e) {}
     })
     return earnings
-  }, [appState.lots, curMonth])
+  }, [appState.lots, curMonth, JSON.stringify(meta)])
 
   const setItemField = (item, key, val) => updateLotItem(lotIdx, item.id, { [key]: val })
 
@@ -1184,8 +1204,15 @@ function FaccoesTab({ lot, lotIdx }) {
 
   const handleAddWorker = async () => {
     if (!newWorkerName.trim()) return
-    await addWorker(lotIdx, newWorkerName.trim())
+    const worker = await addWorker(lotIdx, newWorkerName.trim())
+    if (!worker?.id) return
+    const pctValue = parseFloat(newWorkerPct) || 0
+    if (pctValue > 0) {
+      const current = readLotMeta(lot.id)
+      saveMeta({ worker_pcts: { ...(current.worker_pcts || {}), [worker.id]: pctValue } })
+    }
     setNewWorkerName('')
+    setNewWorkerPct('')
   }
 
   const handleDeleteWorker = (w) => {
@@ -1421,12 +1448,18 @@ function FaccoesTab({ lot, lotIdx }) {
           )
         })}
 
+        {workers.length > 0 && <PctSummary pcts={workers.map(w => workerPcts[w.id])} total={lotTotal} />}
+
         {/* Adicionar novo participante */}
         <div style={{ marginTop: 12, padding: '12px', background: 'rgba(255,255,255,0.03)', borderRadius: 10, border: '1px dashed rgba(255,255,255,0.1)' }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <input className="input" placeholder="Nome da pessoa" value={newWorkerName} onChange={e => setNewWorkerName(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAddWorker()} style={{ marginBottom: 0, flex: 1 }} />
-            <button className="btn btn-dark btn-sm" onClick={handleAddWorker} style={{ whiteSpace: 'nowrap' }}>+ Adicionar</button>
+            <input className="input" placeholder="Nome da pessoa" value={newWorkerName} onChange={e => setNewWorkerName(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAddWorker()} style={{ marginBottom: 0, flex: 1, minWidth: 0 }} />
+            <input className="input" type="number" inputMode="decimal" placeholder="%" aria-label="Porcentagem do participante" value={newWorkerPct} onChange={e => setNewWorkerPct(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAddWorker()} style={{ marginBottom: 0, width: 70, flex: 'none' }} />
           </div>
+          {parseFloat(newWorkerPct) > 0 && lotTotal > 0 && (
+            <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 6 }}>Vai receber <strong style={{ color: '#4ade80' }}>{R$(lotTotal * parseFloat(newWorkerPct) / 100)}</strong></div>
+          )}
+          <button className="btn btn-dark btn-full" onClick={handleAddWorker} style={{ marginTop: 8 }}>+ Adicionar participante</button>
         </div>
       </div>
 
@@ -1498,7 +1531,8 @@ function DreTab({ lots, userId }) {
   const [saving, setSaving] = useState(false)
   const { addToast } = useApp()
 
-  const cmv = (lots[0]?.lot_items || []).reduce((s, i) => s + (i.value || 0) * (i.quantity || 0), 0)
+  const cmvLot = lots.find(l => l.month === nowMonth())
+  const cmv = (cmvLot?.lot_items || []).reduce((s, i) => s + (i.value || 0) * (i.quantity || 0), 0)
 
   const calcDRE = () => {
     const rec_bruta = (dre.rec_bruta || []).reduce((s, r) => s + (parseFloat(r.val) || 0), 0)
@@ -1767,7 +1801,7 @@ function VplTab({ userId }) {
 
 // ─── MAIN ────────────────────────────────────────────────────
 export default function NegocioScreen() {
-  const { state, dispatch, addLot, addToast } = useApp()
+  const { state, dispatch, addLot, addWorker, addToast } = useApp()
   const { lots, activeLotIdx, activeNegTab, user } = state
   const [newLotName, setNewLotName] = useState('')
   const [newLotClient, setNewLotClient] = useState('')
@@ -1775,6 +1809,10 @@ export default function NegocioScreen() {
   const [newLotEntryDate, setNewLotEntryDate] = useState('')
   const [newLotDeliveryDate, setNewLotDeliveryDate] = useState('')
   const [newLotNotes, setNewLotNotes] = useState('')
+  const [newLotQty, setNewLotQty] = useState('')
+  const [newLotUnit, setNewLotUnit] = useState('')
+  const [newLotWorkers, setNewLotWorkers] = useState([{ name: '', pct: '' }])
+  const [creatingLot, setCreatingLot] = useState(false)
   const [showNewLot, setShowNewLot] = useState(false)
 
   const [bizProfile, setBizProfile] = useState(null)
@@ -1808,6 +1846,34 @@ export default function NegocioScreen() {
   const biz = { profile: bizProfile, products, sales, clients, cashflow, userId: user?.id, reload: loadBizData, addToast }
 
   const lot = lots[activeLotIdx]
+
+  const newLotTotal = (parseInt(newLotQty) || 0) * (parseFloat(newLotUnit) || 0)
+  const setNewWorker = (i, field, value) => setNewLotWorkers(ws => ws.map((w, j) => j === i ? { ...w, [field]: value } : w))
+
+  const closeNewLot = () => {
+    setNewLotName(''); setNewLotClient(''); setNewLotStatus('Em Produção'); setNewLotEntryDate(''); setNewLotDeliveryDate(''); setNewLotNotes('')
+    setNewLotQty(''); setNewLotUnit(''); setNewLotWorkers([{ name: '', pct: '' }]); setShowNewLot(false)
+  }
+
+  const createLot = async () => {
+    if (!newLotName.trim()) return addToast('Escreva o nome do lote', 'error')
+    if (creatingLot) return
+    setCreatingLot(true)
+    const lotIdx = lots.length
+    const created = await addLot(newLotName.trim())
+    if (created?.id) {
+      writeLotMeta(created.id, { client: newLotClient, qtd_pecas: newLotQty, valor_unitario: newLotUnit, status: newLotStatus, entry_date: newLotEntryDate, delivery_date: newLotDeliveryDate, notes: newLotNotes })
+      const pcts = {}
+      for (const w of newLotWorkers.filter(w => w.name.trim())) {
+        // o lote recém-criado ainda não está em state.lots deste render
+        const worker = await addWorker(lotIdx, w.name.trim(), created.id)
+        if (worker?.id && parseFloat(w.pct) > 0) pcts[worker.id] = parseFloat(w.pct)
+      }
+      writeLotMeta(created.id, { worker_pcts: pcts })
+      closeNewLot()
+    }
+    setCreatingLot(false)
+  }
 
   const VALID_TABS = ['visao', 'negocio', 'catalogo', 'vendas', 'caixa', 'clientes', 'faccoes', 'dre', 'vpl']
   const currentTab = VALID_TABS.includes(activeNegTab) ? activeNegTab : 'visao'
@@ -1882,6 +1948,20 @@ export default function NegocioScreen() {
                       <label style={{ fontSize: 12, color: 'var(--cinza)', display: 'block', marginBottom: 4 }}>Cliente / Empresa</label>
                       <input className="input" placeholder="Nome do cliente ou empresa" value={newLotClient} onChange={e => setNewLotClient(e.target.value)} />
                     </div>
+                    <div className="g2">
+                      <div>
+                        <label style={{ fontSize: 12, color: 'var(--cinza)', display: 'block', marginBottom: 4 }}>📦 Qtd de Peças</label>
+                        <input className="input" type="number" inputMode="numeric" min="0" placeholder="0" aria-label="Quantidade de peças" value={newLotQty} onChange={e => setNewLotQty(e.target.value)} />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: 12, color: 'var(--cinza)', display: 'block', marginBottom: 4 }}>💵 Valor Unitário</label>
+                        <input className="input" type="number" inputMode="decimal" min="0" step="0.01" placeholder="0,00" aria-label="Valor unitário" value={newLotUnit} onChange={e => setNewLotUnit(e.target.value)} />
+                      </div>
+                    </div>
+                    <div style={{ background: 'rgba(74,222,128,0.1)', borderRadius: 8, padding: '8px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 12, color: 'var(--cinza)' }}>💰 Valor Total do Lote</span>
+                      <span style={{ fontWeight: 700, color: '#4ade80', fontSize: 15 }}>{R$(newLotTotal)}</span>
+                    </div>
                     <div>
                       <label style={{ fontSize: 12, color: 'var(--cinza)', display: 'block', marginBottom: 4 }}>Status</label>
                       <select className="input" value={newLotStatus} onChange={e => setNewLotStatus(e.target.value)}>
@@ -1902,22 +1982,33 @@ export default function NegocioScreen() {
                       <label style={{ fontSize: 12, color: 'var(--cinza)', display: 'block', marginBottom: 4 }}>Observações</label>
                       <textarea className="input" value={newLotNotes} onChange={e => setNewLotNotes(e.target.value)} placeholder="Observações sobre este lote..." rows={2} style={{ resize: 'none' }} />
                     </div>
+                    <div>
+                      <label style={{ fontSize: 12, color: 'var(--cinza)', display: 'block', marginBottom: 4 }}>👥 Participantes e porcentagem</label>
+                      {newLotWorkers.map((w, i) => (
+                        <div key={i} style={{ marginBottom: 8 }}>
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                            <input className="input" placeholder="Nome da pessoa" value={w.name} onChange={e => setNewWorker(i, 'name', e.target.value)} style={{ marginBottom: 0, flex: 1, minWidth: 0 }} />
+                            <input className="input" type="number" inputMode="decimal" placeholder="%" aria-label="Porcentagem" value={w.pct} onChange={e => setNewWorker(i, 'pct', e.target.value)} style={{ marginBottom: 0, width: 70, flex: 'none' }} />
+                            {newLotWorkers.length > 1 && (
+                              <button onClick={() => setNewLotWorkers(ws => ws.filter((_, j) => j !== i))} aria-label="Remover participante" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444' }}>🗑</button>
+                            )}
+                          </div>
+                          {parseFloat(w.pct) > 0 && newLotTotal > 0 && (
+                            <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4, textAlign: 'right' }}>recebe <strong style={{ color: '#4ade80' }}>{R$(newLotTotal * parseFloat(w.pct) / 100)}</strong></div>
+                          )}
+                        </div>
+                      ))}
+                      <button className="btn btn-ghost btn-sm" onClick={() => setNewLotWorkers(ws => [...ws, { name: '', pct: '' }])} style={{ marginBottom: 8 }}>+ Participante</button>
+                      {newLotWorkers.some(w => parseFloat(w.pct) > 0) && <PctSummary pcts={newLotWorkers.map(w => w.pct)} total={newLotTotal} />}
+                    </div>
                     <div style={{ display: 'flex', gap: 8 }}>
-                      <button className="btn btn-dark" style={{ flex: 1 }} onClick={async () => {
-                        if (!newLotName.trim()) return
-                        const created = await addLot(newLotName.trim())
-                        if (created?.id) {
-                          const key = `lot_meta_${created.id}`
-                          try { localStorage.setItem(key, JSON.stringify({ client: newLotClient, status: newLotStatus, entry_date: newLotEntryDate, delivery_date: newLotDeliveryDate, notes: newLotNotes })) } catch {}
-                        }
-                        setNewLotName(''); setNewLotClient(''); setNewLotStatus('Em Produção'); setNewLotEntryDate(''); setNewLotDeliveryDate(''); setNewLotNotes(''); setShowNewLot(false)
-                      }}>✓ Criar Lote</button>
-                      <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => { setShowNewLot(false); setNewLotName('') }}>Cancelar</button>
+                      <button className="btn btn-dark" style={{ flex: 1 }} onClick={createLot} disabled={creatingLot}>{creatingLot ? 'Criando...' : '✓ Criar Lote'}</button>
+                      <button className="btn btn-ghost" style={{ flex: 1 }} onClick={closeNewLot}>Cancelar</button>
                     </div>
                   </div>
                 </div>
               )}
-              {lot && !showNewLot ? <FaccoesTab lot={lot} lotIdx={activeLotIdx} /> : (!showNewLot && (
+              {lot && !showNewLot ? <FaccoesTab key={lot.id} lot={lot} lotIdx={activeLotIdx} /> : (!showNewLot && (
                 <div style={{ textAlign: 'center', padding: 40, color: '#94a3b8' }}>
                   <div style={{ fontSize: 40 }}>🧵</div>
                   <div style={{ marginTop: 8 }}>Nenhum lote criado</div>
