@@ -31,17 +31,31 @@ const monthLabel = (m) => {
 }
 const monthOptions = () => {
   const opts = []
-  for (let i = 0; i < 12; i++) {
-    const d = new Date()
-    d.setMonth(d.getMonth() - i)
+  const hoje = new Date()
+  // 12 meses à frente, o atual e os 11 anteriores
+  for (let i = -12; i < 12; i++) {
+    // dia 1: nos dias 29 a 31 a conta por mês pulava meses
+    const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1)
     opts.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)
   }
   return opts
 }
 
+// O mês escolhido vale para Painel, Vendas e Caixa e continua ao trocar de tela
+const useMesEscolhido = () => {
+  const [mes, setMes] = useState(() => {
+    try { return sessionStorage.getItem('biz_mes') || nowMonth() } catch { return nowMonth() }
+  })
+  const escolher = (m) => {
+    setMes(m)
+    try { sessionStorage.setItem('biz_mes', m) } catch { /* sem armazenamento, vale só nesta tela */ }
+  }
+  return [mes, escolher]
+}
+
 // ─── VISÃO GERAL TAB ─────────────────────────────────────────
 function VisaoGeralTab({ biz }) {
-  const [selMonth, setSelMonth] = useState(nowMonth())
+  const [selMonth, setSelMonth] = useMesEscolhido()
   const { profile, sales, cashflow } = biz
   const { state: appState } = useApp()
 
@@ -281,7 +295,7 @@ function NegocioSetupTab({ biz }) {
 function VendasTab({ biz }) {
   const { sales, products, clients, userId, reload, addToast } = biz
   const [view, setView] = useState('list')
-  const [selMonth, setSelMonth] = useState(nowMonth())
+  const [selMonth, setSelMonth] = useMesEscolhido()
   const [form, setForm] = useState({ client_name: '', date: todayStr(), payment_method: 'Pix', status: 'pending', notes: '' })
   const [items, setItems] = useState([{ product_id: '', product_name: '', quantity: 1, unit_price: 0, total: 0 }])
   const [saving, setSaving] = useState(false)
@@ -513,7 +527,7 @@ function VendasTab({ biz }) {
 // ─── CAIXA TAB ───────────────────────────────────────────────
 function CaixaTab({ biz }) {
   const { cashflow, userId, reload, addToast } = biz
-  const [selMonth, setSelMonth] = useState(nowMonth())
+  const [selMonth, setSelMonth] = useMesEscolhido()
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ type: 'entrada', description: '', category: 'Venda', value: '', date: todayStr(), payment_method: 'Pix', notes: '' })
   const [saving, setSaving] = useState(false)
