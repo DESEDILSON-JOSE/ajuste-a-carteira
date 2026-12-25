@@ -397,6 +397,14 @@ export function AppProvider({ children }) {
     } catch (err) { addToast('Não salvou os participantes: ' + err.message, 'error'); return false }
   }
 
+  const saveClosingDay = async (dia) => {
+    try {
+      await profileAPI.update(state.user.id, { card_closing_day: dia })
+      dispatch({ type: 'SET_PROFILE', profile: { ...state.profile, card_closing_day: dia } })
+      addToast(dia ? `Cartão fecha dia ${dia}` : 'Dia de fechamento removido')
+    } catch (err) { addToast('Não salvou o dia: ' + err.message, 'error') }
+  }
+
   const addLot = async (name) => {
     try {
       const month = todayStr().slice(0, 7)
@@ -578,7 +586,7 @@ export function AppProvider({ children }) {
     addTx, updateTx, deleteTx, payCardBill, addFixo, deleteRecurringGroup, updateFixo, addReceitaFixa,
     saveBudget, deleteBudget,
     updateGoal, deleteGoal,
-    addLot, updateLot, deleteLot, saveTeam,
+    addLot, updateLot, deleteLot, saveTeam, saveClosingDay,
     addLotItem, updateLotItem, deleteItem,
     addExpense, updateExpense, deleteExpense,
     addWorker, updateWorker, deleteWorker, updateWorkerItem,
