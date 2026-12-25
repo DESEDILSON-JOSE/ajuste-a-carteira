@@ -233,3 +233,6 @@ input[type="checkbox"] { accent-color: var(--azul); width: 16px; height: 16px; c
   display: flex; align-items: center; justify-content: center;
   border: 2px solid rgba(255,255,255,0.2);
 }
+
+/* Calendário visível no tema escuro */
+input[type='date'] { color-scheme: dark; }
