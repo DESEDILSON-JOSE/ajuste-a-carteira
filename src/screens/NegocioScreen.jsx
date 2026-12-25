@@ -5,6 +5,9 @@ import { R$, pct, todayStr, MONTHS } from '../utils/formatters'
 import { calcVPL, calcTIR, calcPayback, calcIL } from '../utils/calculations'
 import { dreAPI, vplAPI } from '../utils/api'
 import { bizAPI } from '../utils/bizAPI'
+import { LOT_META_EVENT, readLotMeta, writeLotMeta, lotMonth, lotTotalOf, sameName, teamFromLots } from '../utils/lotMeta'
+import FaccaoTotal from '../components/FaccaoTotal'
+import PctSummary from '../components/PctSummary'
 
 // ─── CONSTANTS ──────────────────────────────────────────────
 const BIZ_TYPES = ['MEI', 'Empresa', 'Autônomo', 'Facção', 'Freelancer', 'Startup', 'Comércio', 'Indústria']
@@ -51,10 +54,8 @@ function VisaoGeralTab({ biz }) {
 
   // Facção lots for selected month
   const monthFaccoesLots = useMemo(() => {
-    return appState.lots.map(l => {
-      try { return { lot: l, meta: JSON.parse(localStorage.getItem(`lot_meta_${l.id}`) || '{}') } }
-      catch (e) { return { lot: l, meta: {} } }
-    }).filter(({ meta }) => (meta.entry_date || '').substring(0, 7) === selMonth)
+    return appState.lots.map(l => ({ lot: l, meta: readLotMeta(l.id) }))
+      .filter(({ lot, meta }) => lotMonth(lot, meta) === selMonth)
   }, [appState.lots, selMonth])
 
   // Soma o total de todos os lotes do mês no Painel Negócio (não vai para o app financeiro)
@@ -886,17 +887,6 @@ function ClientesTab({ biz }) {
 // ─── LOT META (localStorage) ───────────────────────────────
 const LOT_STATUS_OPTIONS = ['Em Produção', 'Aguardando', 'Pronto para Entregar', 'Entregue']
 
-const LOT_META_EVENT = 'lot-meta-changed'
-const readLotMeta = (lotId) => {
-  try { return JSON.parse(localStorage.getItem(`lot_meta_${lotId}`) || '{}') } catch (e) { return {} }
-}
-const writeLotMeta = (lotId, updates) => {
-  const next = { ...readLotMeta(lotId), ...updates }
-  try { localStorage.setItem(`lot_meta_${lotId}`, JSON.stringify(next)) } catch {}
-  window.dispatchEvent(new Event(LOT_META_EVENT))
-  return next
-}
-
 // Todos os cartões do lote releem os dados quando qualquer um deles salva
 function useLotMeta(lotId) {
   const [, setVersion] = useState(0)
@@ -1063,22 +1053,9 @@ function LotInfoCard({ lot, lotIdx }) {
 }
 
 
-function PctSummary({ pcts, total }) {
-  const used = Math.round(pcts.reduce((s, p) => s + (parseFloat(p) || 0), 0) * 100) / 100
-  const left = Math.round((100 - used) * 100) / 100
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, fontSize: 12, padding: '8px 12px', borderRadius: 8, background: left < 0 ? 'rgba(239,68,68,0.12)' : 'rgba(255,255,255,0.05)', color: left < 0 ? '#f87171' : '#94a3b8' }}>
-      <span>Distribuído: <strong>{used}%</strong>{total > 0 && ` (${R$(total * used / 100)})`}</span>
-      <span>{left < 0 ? `⚠️ Passou ${-left}% de 100%` : <>Sobra: <strong>{left}%</strong>{total > 0 && ` (${R$(total * left / 100)})`}</>}</span>
-    </div>
-  )
-}
-
 // ─── FACÇÕES TAB ─────────────────────────────────────────────
 function FaccoesTab({ lot, lotIdx }) {
-  const { state: appState, updateLot, addLotItem, updateLotItem, deleteItem, addExpense, updateExpense, deleteExpense, addWorker, deleteWorker, addTx, deleteTx, addToast } = useApp()
-  const [newWorkerName, setNewWorkerName] = useState('')
-  const [newWorkerPct, setNewWorkerPct] = useState('')
+  const { state: appState, updateLot, addLotItem, updateLotItem, deleteItem, addExpense, updateExpense, deleteExpense, addTx, deleteTx, addToast } = useApp()
   const [expenseDrafts, setExpenseDrafts] = useState({})
   const [itemsView, setItemsView] = useState('lote')  // 'lote' | 'mes'
   const [meta, saveMeta] = useLotMeta(lot.id)
@@ -1096,34 +1073,16 @@ function FaccoesTab({ lot, lotIdx }) {
 
   // Worker % from lot meta
   const workerPcts = meta.worker_pcts || {}
-  const setWorkerPct = (workerId, pct) => saveMeta({ worker_pcts: { ...workerPcts, [workerId]: pct } })
+  const curMonth = lotMonth(lot, meta) || nowMonth()
 
-  const curMonth = nowMonth()
+  const monthLots = appState.lots.map(l => ({ lot: l, meta: readLotMeta(l.id) }))
+    .filter(({ lot: l, meta: m }) => lotMonth(l, m) === curMonth)
 
-  // All lots for the current month
-  const monthLots = useMemo(() => {
-    return appState.lots.map(l => {
-      try { return { lot: l, meta: JSON.parse(localStorage.getItem(`lot_meta_${l.id}`) || '{}') } }
-      catch (e) { return { lot: l, meta: {} } }
-    }).filter(({ meta: m }) => (m.entry_date || '').substring(0, 7) === curMonth)
-  }, [appState.lots, curMonth, meta.entry_date, meta.qtd_pecas, meta.valor_unitario, meta.client])
-
-  // Monthly earnings per worker across all lots
-  const monthlyEarnings = useMemo(() => {
-    const earnings = {}
-    appState.lots.forEach(l => {
-      try {
-        const m = JSON.parse(localStorage.getItem(`lot_meta_${l.id}`) || '{}')
-        if ((m.entry_date || '').substring(0, 7) !== curMonth) return
-        const lt = (parseInt(m.qtd_pecas) || 0) * (parseFloat(m.valor_unitario) || 0)
-        const pcts = m.worker_pcts || {}
-        Object.entries(pcts).forEach(([wid, p]) => {
-          earnings[wid] = (earnings[wid] || 0) + (parseFloat(p) / 100) * lt
-        })
-      } catch (e) {}
-    })
-    return earnings
-  }, [appState.lots, curMonth, JSON.stringify(meta)])
+  // Quanto a pessoa ganha somando todos os lotes do mês
+  const monthEarnedBy = (name) => monthLots.reduce((sum, { lot: l, meta: m }) => {
+    const w = (l.workers || []).find(x => sameName(x.name, name))
+    return sum + (w ? (parseFloat((m.worker_pcts || {})[w.id]) || 0) / 100 * lotTotalOf(m) : 0)
+  }, 0)
 
   const setItemField = (item, key, val) => updateLotItem(lotIdx, item.id, { [key]: val })
 
@@ -1200,34 +1159,6 @@ function FaccoesTab({ lot, lotIdx }) {
       })
       addToast(`${w.name} removido da receita do mês`)
     }
-  }
-
-  const handleAddWorker = async () => {
-    if (!newWorkerName.trim()) return
-    const worker = await addWorker(lotIdx, newWorkerName.trim())
-    if (!worker?.id) return
-    const pctValue = parseFloat(newWorkerPct) || 0
-    if (pctValue > 0) {
-      const current = readLotMeta(lot.id)
-      saveMeta({ worker_pcts: { ...(current.worker_pcts || {}), [worker.id]: pctValue } })
-    }
-    setNewWorkerName('')
-    setNewWorkerPct('')
-  }
-
-  const handleDeleteWorker = (w) => {
-    // Remove a transação de receita associada antes de deletar
-    const txId = (meta.worker_tx_ids || {})[w.id]
-    if (txId) deleteTx(txId)
-    // Limpa TODOS os dados do participante do meta
-    const updatedIncome = { ...(meta.worker_income || {}) }
-    const updatedTxIds = { ...(meta.worker_tx_ids || {}) }
-    const updatedPcts = { ...(meta.worker_pcts || {}) }
-    delete updatedIncome[w.id]
-    delete updatedTxIds[w.id]
-    delete updatedPcts[w.id]
-    saveMeta({ worker_income: updatedIncome, worker_tx_ids: updatedTxIds, worker_pcts: updatedPcts })
-    deleteWorker(lotIdx, w.id)
   }
 
   return (
@@ -1383,18 +1314,16 @@ function FaccoesTab({ lot, lotIdx }) {
         {workers.map(w => {
           const pct = parseFloat(workerPcts[w.id] || 0)
           const earned = (pct / 100) * lotTotal
-          const monthEarned = monthlyEarnings[w.id] || 0
+          const monthEarned = monthEarnedBy(w.name)
           const isIncome = !!workerIncome[w.id]
           return (
             <div key={w.id} style={{ marginBottom: 10, padding: '10px 12px', background: 'rgba(255,255,255,0.04)', borderRadius: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <div style={{ fontWeight: 600, fontSize: 14 }}>👤 {w.name}</div>
-                <button onClick={() => handleDeleteWorker(w)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', fontSize: 14 }}>🗑</button>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <span style={{ fontSize: 12, color: '#94a3b8' }}>% do lote:</span>
-                <input className="tbl-input" type="number" inputMode="decimal" value={pct || ''} placeholder="0" style={{ width: 60, textAlign: 'right' }} onChange={e => setWorkerPct(w.id, parseFloat(e.target.value) || 0)} />
-                <span style={{ fontSize: 12, color: '#94a3b8' }}>%</span>
+                <strong style={{ fontSize: 13 }}>{pct}%</strong>
                 <span style={{ marginLeft: 'auto', fontWeight: 700, fontSize: 15, color: '#4ade80' }}>{R$(earned)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1408,59 +1337,13 @@ function FaccoesTab({ lot, lotIdx }) {
                   {isIncome ? '💰 Receita ativa' : '➕ Receita mensal'}
                 </button>
               </div>
-              {/* Lista de todos os lotes deste participante */}
-              {(() => {
-                const workerLots = appState.lots.map(l => {
-                  const matched = (l.workers || []).find(ww => (ww.name || '').toLowerCase().trim() === (w.name || '').toLowerCase().trim())
-                  if (!matched) return null
-                  let lMeta = {}
-                  try { lMeta = JSON.parse(localStorage.getItem(`lot_meta_${l.id}`) || '{}') } catch {}
-                  const wPct = parseFloat((lMeta.worker_pcts || {})[matched.id] || 0)
-                  const lTotal = (parseInt(lMeta.qtd_pecas) || 0) * (parseFloat(lMeta.valor_unitario) || 0)
-                  const wValue = lTotal * wPct / 100
-                  const isCur = l.id === lot.id
-                  return { l, wPct, wValue, isCur, lTotal }
-                }).filter(Boolean)
-                if (workerLots.length === 0) return null
-                return (
-                  <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.07)' }}>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: '#475569', letterSpacing: 1, marginBottom: 5 }}>📦 LOTES DO PARTICIPANTE</div>
-                    {workerLots.map(({ l, wPct, wValue, isCur }) => (
-                      <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3, padding: '4px 8px', borderRadius: 7, background: isCur ? 'rgba(99,102,241,0.12)' : 'rgba(255,255,255,0.03)', border: isCur ? '1px solid rgba(99,102,241,0.25)' : '1px solid transparent' }}>
-                        <span style={{ fontSize: 11, color: isCur ? '#818cf8' : '#94a3b8', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {isCur ? '▶ ' : ''}{l.name || l.description || `Lote #${l.id}`}
-                        </span>
-                        <span style={{ fontSize: 11, color: '#64748b', flexShrink: 0 }}>{wPct}%</span>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: wValue > 0 ? '#4ade80' : '#64748b', flexShrink: 0 }}>{R$(wValue)}</span>
-                      </div>
-                    ))}
-                    {workerLots.length > 1 && (
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
-                        <span style={{ fontSize: 11, color: '#60a5fa', fontWeight: 600 }}>
-                          Total: {R$(workerLots.reduce((s, x) => s + x.wValue, 0))}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )
-              })()}
             </div>
           )
         })}
 
         {workers.length > 0 && <PctSummary pcts={workers.map(w => workerPcts[w.id])} total={lotTotal} />}
 
-        {/* Adicionar novo participante */}
-        <div style={{ marginTop: 12, padding: '12px', background: 'rgba(255,255,255,0.03)', borderRadius: 10, border: '1px dashed rgba(255,255,255,0.1)' }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <input className="input" placeholder="Nome da pessoa" value={newWorkerName} onChange={e => setNewWorkerName(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAddWorker()} style={{ marginBottom: 0, flex: 1, minWidth: 0 }} />
-            <input className="input" type="number" inputMode="decimal" placeholder="%" aria-label="Porcentagem do participante" value={newWorkerPct} onChange={e => setNewWorkerPct(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleAddWorker()} style={{ marginBottom: 0, width: 70, flex: 'none' }} />
-          </div>
-          {parseFloat(newWorkerPct) > 0 && lotTotal > 0 && (
-            <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 6 }}>Vai receber <strong style={{ color: '#4ade80' }}>{R$(lotTotal * parseFloat(newWorkerPct) / 100)}</strong></div>
-          )}
-          <button className="btn btn-dark btn-full" onClick={handleAddWorker} style={{ marginTop: 8 }}>+ Adicionar participante</button>
-        </div>
+        <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 8, textAlign: 'center' }}>Para cadastrar ou mudar porcentagem, use a guia 👥 Facção Total</div>
       </div>
 
       {(lotTotal > 0 || totalProd > 0) && (
@@ -1802,6 +1685,7 @@ function VplTab({ userId }) {
 // ─── MAIN ────────────────────────────────────────────────────
 export default function NegocioScreen() {
   const { state, dispatch, addLot, addWorker, addToast } = useApp()
+  const savedTeam = state.profile?.faccao_team || []
   const { lots, activeLotIdx, activeNegTab, user } = state
   const [newLotName, setNewLotName] = useState('')
   const [newLotClient, setNewLotClient] = useState('')
@@ -1811,7 +1695,7 @@ export default function NegocioScreen() {
   const [newLotNotes, setNewLotNotes] = useState('')
   const [newLotQty, setNewLotQty] = useState('')
   const [newLotUnit, setNewLotUnit] = useState('')
-  const [newLotWorkers, setNewLotWorkers] = useState([{ name: '', pct: '' }])
+  const [facView, setFacView] = useState('total')  // 'total' | 'lote'
   const [creatingLot, setCreatingLot] = useState(false)
   const [showNewLot, setShowNewLot] = useState(false)
 
@@ -1848,11 +1732,12 @@ export default function NegocioScreen() {
   const lot = lots[activeLotIdx]
 
   const newLotTotal = (parseInt(newLotQty) || 0) * (parseFloat(newLotUnit) || 0)
-  const setNewWorker = (i, field, value) => setNewLotWorkers(ws => ws.map((w, j) => j === i ? { ...w, [field]: value } : w))
+  const team = savedTeam.length ? savedTeam : teamFromLots(lots)
+  const openNewLot = () => { setNewLotEntryDate(todayStr()); setShowNewLot(true) }
 
   const closeNewLot = () => {
     setNewLotName(''); setNewLotClient(''); setNewLotStatus('Em Produção'); setNewLotEntryDate(''); setNewLotDeliveryDate(''); setNewLotNotes('')
-    setNewLotQty(''); setNewLotUnit(''); setNewLotWorkers([{ name: '', pct: '' }]); setShowNewLot(false)
+    setNewLotQty(''); setNewLotUnit(''); setShowNewLot(false)
   }
 
   const createLot = async () => {
@@ -1864,13 +1749,14 @@ export default function NegocioScreen() {
     if (created?.id) {
       writeLotMeta(created.id, { client: newLotClient, qtd_pecas: newLotQty, valor_unitario: newLotUnit, status: newLotStatus, entry_date: newLotEntryDate, delivery_date: newLotDeliveryDate, notes: newLotNotes })
       const pcts = {}
-      for (const w of newLotWorkers.filter(w => w.name.trim())) {
+      for (const w of team) {
         // o lote recém-criado ainda não está em state.lots deste render
-        const worker = await addWorker(lotIdx, w.name.trim(), created.id)
+        const worker = await addWorker(lotIdx, w.name, created.id)
         if (worker?.id && parseFloat(w.pct) > 0) pcts[worker.id] = parseFloat(w.pct)
       }
       writeLotMeta(created.id, { worker_pcts: pcts })
       closeNewLot()
+      setFacView('lote')
     }
     setCreatingLot(false)
   }
@@ -1920,9 +1806,10 @@ export default function NegocioScreen() {
           {currentTab === 'faccoes' && (
             <>
               <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4, marginBottom: 12 }}>
+                <button onClick={() => { setFacView('total'); closeNewLot() }} className={`btn btn-sm ${facView === 'total' && !showNewLot ? 'btn-dark' : 'btn-ghost'}`} style={{ whiteSpace: 'nowrap' }}>👥 Facção Total</button>
                 {lots.map((l, i) => (
-                  <button key={l.id} onClick={() => dispatch({ type: 'SET_LOT_IDX', idx: i })}
-                    className={`btn btn-sm ${i === activeLotIdx ? 'btn-dark' : 'btn-ghost'}`}
+                  <button key={l.id} onClick={() => { dispatch({ type: 'SET_LOT_IDX', idx: i }); setFacView('lote') }}
+                    className={`btn btn-sm ${facView === 'lote' && i === activeLotIdx ? 'btn-dark' : 'btn-ghost'}`}
                     style={{ whiteSpace: 'nowrap', textAlign: 'left', lineHeight: 1.2, padding: '6px 12px' }}>
                     {(() => {
                       const parts = l.name.split(' - ')
@@ -1933,7 +1820,7 @@ export default function NegocioScreen() {
                   </button>
                 ))}
                 {!showNewLot && (
-                  <button className="btn btn-ghost btn-sm" onClick={() => setShowNewLot(true)} style={{ whiteSpace: 'nowrap' }}>+ Novo Lote</button>
+                  <button className="btn btn-ghost btn-sm" onClick={openNewLot} style={{ whiteSpace: 'nowrap' }}>+ Novo Lote</button>
                 )}
               </div>
               {showNewLot && (
@@ -1982,25 +1869,18 @@ export default function NegocioScreen() {
                       <label style={{ fontSize: 12, color: 'var(--cinza)', display: 'block', marginBottom: 4 }}>Observações</label>
                       <textarea className="input" value={newLotNotes} onChange={e => setNewLotNotes(e.target.value)} placeholder="Observações sobre este lote..." rows={2} style={{ resize: 'none' }} />
                     </div>
-                    <div>
-                      <label style={{ fontSize: 12, color: 'var(--cinza)', display: 'block', marginBottom: 4 }}>👥 Participantes e porcentagem</label>
-                      {newLotWorkers.map((w, i) => (
-                        <div key={i} style={{ marginBottom: 8 }}>
-                          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                            <input className="input" placeholder="Nome da pessoa" value={w.name} onChange={e => setNewWorker(i, 'name', e.target.value)} style={{ marginBottom: 0, flex: 1, minWidth: 0 }} />
-                            <input className="input" type="number" inputMode="decimal" placeholder="%" aria-label="Porcentagem" value={w.pct} onChange={e => setNewWorker(i, 'pct', e.target.value)} style={{ marginBottom: 0, width: 70, flex: 'none' }} />
-                            {newLotWorkers.length > 1 && (
-                              <button onClick={() => setNewLotWorkers(ws => ws.filter((_, j) => j !== i))} aria-label="Remover participante" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444' }}>🗑</button>
-                            )}
+                    {team.length > 0 && (
+                      <div>
+                        <label style={{ fontSize: 12, color: 'var(--cinza)', display: 'block', marginBottom: 4 }}>👥 Participantes (de Facção Total)</label>
+                        {team.map(w => (
+                          <div key={w.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '4px 0' }}>
+                            <span>{w.name} ({parseFloat(w.pct) || 0}%)</span>
+                            <strong style={{ color: '#4ade80' }}>{R$(newLotTotal * (parseFloat(w.pct) || 0) / 100)}</strong>
                           </div>
-                          {parseFloat(w.pct) > 0 && newLotTotal > 0 && (
-                            <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4, textAlign: 'right' }}>recebe <strong style={{ color: '#4ade80' }}>{R$(newLotTotal * parseFloat(w.pct) / 100)}</strong></div>
-                          )}
-                        </div>
-                      ))}
-                      <button className="btn btn-ghost btn-sm" onClick={() => setNewLotWorkers(ws => [...ws, { name: '', pct: '' }])} style={{ marginBottom: 8 }}>+ Participante</button>
-                      {newLotWorkers.some(w => parseFloat(w.pct) > 0) && <PctSummary pcts={newLotWorkers.map(w => w.pct)} total={newLotTotal} />}
-                    </div>
+                        ))}
+                        <PctSummary pcts={team.map(w => w.pct)} total={newLotTotal} />
+                      </div>
+                    )}
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button className="btn btn-dark" style={{ flex: 1 }} onClick={createLot} disabled={creatingLot}>{creatingLot ? 'Criando...' : '✓ Criar Lote'}</button>
                       <button className="btn btn-ghost" style={{ flex: 1 }} onClick={closeNewLot}>Cancelar</button>
@@ -2008,13 +1888,10 @@ export default function NegocioScreen() {
                   </div>
                 </div>
               )}
-              {lot && !showNewLot ? <FaccoesTab key={lot.id} lot={lot} lotIdx={activeLotIdx} /> : (!showNewLot && (
-                <div style={{ textAlign: 'center', padding: 40, color: '#94a3b8' }}>
-                  <div style={{ fontSize: 40 }}>🧵</div>
-                  <div style={{ marginTop: 8 }}>Nenhum lote criado</div>
-                  <button className="btn btn-dark" style={{ marginTop: 12 }} onClick={() => setShowNewLot(true)}>Criar primeiro lote</button>
-                </div>
-              ))}
+              {!showNewLot && facView === 'total' && (
+                <FaccaoTotal month={nowMonth()} onOpenLot={(i) => { dispatch({ type: 'SET_LOT_IDX', idx: i }); setFacView('lote') }} />
+              )}
+              {!showNewLot && facView === 'lote' && lot && <FaccoesTab key={lot.id} lot={lot} lotIdx={activeLotIdx} />}
             </>
           )}
 
