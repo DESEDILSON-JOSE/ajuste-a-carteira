@@ -1,3 +1,4 @@
+import { todayStr } from './formatters'
 export const monthsToGoal = (target, current, monthly, rate) => {
   if (current >= target) return 0
   const need = target - current
@@ -26,7 +27,7 @@ export const calcScore = (goals, transactions, income) => {
   const savingScore = Math.min(200, savingRate * 10)
   const goalScore = Math.min(100, goals.filter(g => g.current_val > 0).length * 20)
   const noOverdue = transactions.filter(t =>
-    t.type === 'expense' && !t.paid && t.date < new Date().toISOString().split('T')[0]
+    t.type === 'expense' && !t.paid && t.date < todayStr()
   ).length === 0
   const diversScore = Math.min(150, goals.length * 30)
   return Math.round(Math.min(1000,

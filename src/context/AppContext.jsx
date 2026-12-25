@@ -1,7 +1,7 @@
 import { createContext, useContext, useReducer, useEffect, useCallback } from 'react'
 import { authAPI, profileAPI, txAPI, goalsAPI, lotsAPI, vplAPI, budgetsAPI } from '../utils/api'
 import { SEED_GOALS_TEMPLATE } from '../utils/seedData'
-import { translateError, todayStr } from '../utils/formatters'
+import { translateError, todayStr, toDateStr, addMonths } from '../utils/formatters'
 
 export const AppContext = createContext(null)
 
@@ -115,7 +115,7 @@ export function AppProvider({ children }) {
         profileAPI.get(userId),
         txAPI.getAll(userId),
         goalsAPI.getAll(userId),
-        lotsAPI.getAll(userId, new Date().toISOString().slice(0, 7)),
+        lotsAPI.getAll(userId, todayStr().slice(0, 7)),
         vplAPI.getAll(userId),
         budgetsAPI.getAll(userId),
       ])
@@ -128,7 +128,7 @@ export function AppProvider({ children }) {
       if (profileData) {
         // Auto-set start_month para novos usuários (ou usuários sem start_month definido)
         if (!profileData.start_month) {
-          const curMonth = new Date().toISOString().slice(0, 7) // 'YYYY-MM'
+          const curMonth = todayStr().slice(0, 7) // 'YYYY-MM'
           profileData = { ...profileData, start_month: curMonth }
           profileAPI.update(userId, { start_month: curMonth }).catch(() => {})
         }
@@ -209,9 +209,7 @@ export function AppProvider({ children }) {
         const rid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36))
         const baseDate = new Date(tx.date + 'T12:00:00')
         for (let i = 0; i < installments; i++) {
-          const d = new Date(baseDate)
-          d.setMonth(d.getMonth() + i)
-          const dateStr = d.toISOString().split('T')[0]
+          const dateStr = toDateStr(addMonths(baseDate, i))
           const parcelaTx = {
             ...tx,
             user_id: state.user.id,
@@ -226,14 +224,15 @@ export function AppProvider({ children }) {
           dispatch({ type: 'ADD_TX', tx: saved })
         }
         addToast(`${installments}x parcelas salvas!`)
+        return true
       } else {
         const newTx = { ...tx, user_id: state.user.id }
         const saved = await txAPI.add(newTx)
         dispatch({ type: 'ADD_TX', tx: saved })
-        addToast('Transação salva!')
-        return saved
+        addToast(`Salvo em ${tx.date.split('-').reverse().join('/')}`)
+        return true
       }
-    } catch (err) { addToast(err.message, 'error') }
+    } catch (err) { addToast('Não salvou: ' + err.message, 'error'); return false }
   }
 
   const updateTx = async (id, data) => {
@@ -244,12 +243,15 @@ export function AppProvider({ children }) {
 
 
   const payCardBill = async (ids) => {
+    let failed = 0
     for (const id of ids) {
-      dispatch({ type: 'UPDATE_TX', id, data: { paid: true } })
-      try { await txAPI.update(id, { paid: true }) }
-      catch (err) { /* silently continue */ }
+      try {
+        await txAPI.update(id, { paid: true })
+        dispatch({ type: 'UPDATE_TX', id, data: { paid: true } })
+      } catch (err) { failed++ }
     }
-    addToast('Fatura do cartão paga! ✅', 'success')
+    if (failed) addToast(`${failed} lançamento(s) da fatura não foram pagos. Tente de novo.`, 'error')
+    else addToast('Fatura do cartão paga! ✅', 'success')
   }
 
   const deleteTx = async (id) => {
@@ -312,7 +314,7 @@ export function AppProvider({ children }) {
 
   const updateFixo = async (recurringId, newData) => {
     const today = new Date()
-    const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0]
+    const startOfMonth = toDateStr(new Date(today.getFullYear(), today.getMonth(), 1))
     const toUpdate = state.transactions.filter(t => t.recurring_id === recurringId && t.date >= startOfMonth)
     const updated = state.transactions.map(t => {
       if (t.recurring_id !== recurringId || t.date < startOfMonth) return t
@@ -374,7 +376,7 @@ export function AppProvider({ children }) {
 
   const addLot = async (name) => {
     try {
-      const month = new Date().toISOString().slice(0, 7)
+      const month = todayStr().slice(0, 7)
       const lot = await lotsAPI.create({ name, user_id: state.user.id, team_size: 5, hours_per_day: 8, work_days: 22, month })
       dispatch({ type: 'ADD_LOT', lot: { ...lot, lot_items: [], lot_expenses: [], workers: [] } })
       dispatch({ type: 'SET_LOT_IDX', idx: state.lots.length })

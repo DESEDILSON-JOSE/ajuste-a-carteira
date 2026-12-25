@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
 import { useApp } from '../context/AppContext'
-import { R$, pct, CAT_COLOR, CAT_ICON, CATS_EXPENSE, MONTHS, fmtDate, ACCOUNTS, ACCOUNT_ICON } from '../utils/formatters'
+import { R$, pct, CAT_COLOR, CAT_ICON, CATS_EXPENSE, MONTHS, fmtDate, ACCOUNTS, ACCOUNT_ICON, toDateStr } from '../utils/formatters'
 import { profileAPI } from '../utils/api'
 
 // ─── 7 DIAS ────────────────────────────────────────────────
@@ -11,7 +11,7 @@ function SevenDaysTab({ transactions }) {
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(now)
       d.setDate(d.getDate() - (6 - i))
-      const dateStr = d.toISOString().split('T')[0]
+      const dateStr = toDateStr(d)
       const dayTxs = transactions.filter(t => t.date === dateStr)
       const inc = dayTxs.filter(t => t.type === 'income').reduce((s, t) => s + t.value, 0)
       const exp = dayTxs.filter(t => t.type === 'expense').reduce((s, t) => s + t.value, 0)

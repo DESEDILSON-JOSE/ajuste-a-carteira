@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../context/AppContext'
-import { R$, fmtDateFull, CAT_ICON } from '../utils/formatters'
+import { R$, fmtDateFull, CAT_ICON, byRecent, todayStr } from '../utils/formatters'
 
 const MONTHS = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']
 
@@ -38,8 +38,8 @@ export default function TransacoesScreen() {
       if (!groups[t.date]) groups[t.date] = []
       groups[t.date].push(t)
     })
-    // Ordena transações dentro de cada dia por descrição A→Z
-    Object.values(groups).forEach(arr => arr.sort((a,b) => (a.description||"").localeCompare(b.description||"", "pt-BR")))
+    // No mesmo dia, o último lançado fica em cima
+    Object.values(groups).forEach(arr => arr.sort(byRecent))
     return Object.entries(groups).sort((a, b) => b[0].localeCompare(a[0]))
   }, [filtered])
 
@@ -63,6 +63,12 @@ export default function TransacoesScreen() {
 
   const [editingTxId, setEditingTxId] = useState(null)
   const [editValue, setEditValue] = useState('')
+  const [editDate, setEditDate] = useState('')
+
+  const saveEdit = (t) => {
+    updateTx(t.id, { value: parseFloat(editValue) || t.value, date: editDate || t.date })
+    setEditingTxId(null)
+  }
 
   const curYM = currentYearMonth()
 
@@ -155,7 +161,7 @@ export default function TransacoesScreen() {
             <button onClick={() => {
               const [y, m] = monthFilter.split('-')
               const lastDay = new Date(parseInt(y), parseInt(m), 0).getDate()
-              try { localStorage.setItem('addTxDefaultDate', y + '-' + m + '-' + String(Math.min(15, lastDay)).padStart(2, '0')) } catch(e) {}
+              try { localStorage.setItem('addTxDefaultDate', y + '-' + m + '-' + String(Math.min(Number(todayStr().slice(8)), lastDay)).padStart(2, '0')) } catch(e) {}
               dispatch({ type: 'SET_MODAL', modal: 'add-tx' })
             }} style={{ background: 'rgba(251,191,36,0.2)', border: '1px solid rgba(251,191,36,0.4)', borderRadius: 8, padding: '4px 10px', cursor: 'pointer', color: '#fbbf24', fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' }}>
               ➕ Lançar neste mês
@@ -196,7 +202,7 @@ export default function TransacoesScreen() {
                       {t.installment_group_id && <span style={{ marginLeft: 4, fontSize: 10, color: '#60a5fa' }}>💳 {t.installment_index}/{t.installments}</span>}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: editingTxId === t.id ? 160 : undefined }}>
                     <button onClick={() => updateTx(t.id, { paid: !t.paid })}
                       style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 20, border: 'none', cursor: 'pointer',
                         background: isInc ? 'rgba(74,222,128,0.2)' : isPaid ? 'rgba(74,222,128,0.2)' : 'rgba(248,113,113,0.2)',
@@ -207,9 +213,11 @@ export default function TransacoesScreen() {
                       <>
                         <input type="number" inputMode="decimal" value={editValue} autoFocus
                           onChange={e => setEditValue(e.target.value)}
-                          onKeyDown={e => { if (e.key === 'Enter') { updateTx(t.id, { value: parseFloat(editValue) || t.value }); setEditingTxId(null) } if (e.key === 'Escape') setEditingTxId(null) }}
+                          onKeyDown={e => { if (e.key === 'Enter') saveEdit(t); if (e.key === 'Escape') setEditingTxId(null) }}
                           style={{ width: 72, fontSize: 13, padding: '4px 6px', borderRadius: 6, background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.3)', color: '#fff', textAlign: 'right' }} />
-                        <button onClick={() => { updateTx(t.id, { value: parseFloat(editValue) || t.value }); setEditingTxId(null) }}
+                        <input type="date" aria-label="Data" value={editDate} onChange={e => setEditDate(e.target.value)}
+                          style={{ colorScheme: 'dark', width: 128, fontSize: 12, padding: '4px 6px', borderRadius: 6, background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.3)', color: '#fff' }} />
+                        <button onClick={() => saveEdit(t)}
                           style={{ background: 'rgba(74,222,128,0.2)', border: 'none', borderRadius: 6, color: '#4ade80', padding: '4px 8px', cursor: 'pointer', fontSize: 14 }}>✓</button>
                       </>
                     ) : (
@@ -217,8 +225,8 @@ export default function TransacoesScreen() {
                         <div className={'tx-value ' + (isInc ? 'income' : 'expense')} style={{ fontSize: 14 }}>
                           {isInc ? '+' : '-'}{R$(t.value)}
                         </div>
-                        <button onClick={() => { setEditingTxId(t.id); setEditValue(String(t.value)) }}
-                          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, color: '#64748b', padding: 2 }} title="Reajustar valor">✏️</button>
+                        <button onClick={() => { setEditingTxId(t.id); setEditValue(String(t.value)); setEditDate(t.date) }}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, color: '#64748b', padding: 2 }} title="Editar valor e data">✏️</button>
                       </>
                     )}
                     <button onClick={() => handleDelete(t)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: '#94a3b8', padding: 4 }}>🗑</button>
