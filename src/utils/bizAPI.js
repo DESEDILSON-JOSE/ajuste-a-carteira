@@ -38,6 +38,14 @@ export const bizAPI = {
   softDeleteProduct: (id) =>
     handle(supabase.from('biz_products').update({ active: false }).eq('id', id)),
 
+  // ── Stock ─────────────────────────────────────────────────
+  getStockMoves: (productId) =>
+    handle(supabase.from('biz_stock_moves').select('*')
+      .eq('product_id', productId).order('created_at', { ascending: false }).limit(100)),
+
+  addStockMove: (userId, data) =>
+    handle(supabase.from('biz_stock_moves').insert({ user_id: userId, ...data })),
+
   // ── Sales ─────────────────────────────────────────────────
   getSales: (userId) =>
     handle(supabase.from('biz_sales')

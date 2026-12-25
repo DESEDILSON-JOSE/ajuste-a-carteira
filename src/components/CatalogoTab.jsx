@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { bizAPI } from '../utils/bizAPI'
 import { R$ } from '../utils/formatters'
+import EstoquePanel from './EstoquePanel'
 
 // Campos com coluna própria: name, type, price, cost, unit, stock. O restante vai em details.
 const num = (v) => parseFloat(String(v ?? '').replace(',', '.')) || 0
@@ -64,13 +65,23 @@ export default function CatalogoTab({ biz }) {
   const [saving, setSaving] = useState(false)
   const [filter, setFilter] = useState('todos')
   const [search, setSearch] = useState('')
+  const [stockId, setStockId] = useState(null)
+  const [onlyLow, setOnlyLow] = useState(false)
 
   const novo = (type) => setEdit({ id: null, type, form: { unit: type === 'produto' ? 'un' : 'serviço' } })
   const set = (k, v) => setEdit(e => ({ ...e, form: { ...e.form, [k]: v } }))
 
+  // sem mínimo definido, só avisa quando acaba
+  const emFalta = (p) => p.type === 'produto' && num(p.stock) <= num(p.details?.min_stock)
+  const itens = products.filter(p => p.type === 'produto')
+  const valorCusto = itens.reduce((s, p) => s + Math.max(num(p.stock), 0) * num(p.cost), 0)
+  const valorVenda = itens.reduce((s, p) => s + Math.max(num(p.stock), 0) * num(p.price), 0)
+  const faltando = itens.filter(emFalta).length
+
   const term = search.trim().toLowerCase()
   const filtered = products.filter(p =>
     (filter === 'todos' || p.type === filter) &&
+    (!onlyLow || emFalta(p)) &&
     (!term || [p.name, p.details?.code, p.details?.category, p.details?.barcode].some(v => (v || '').toLowerCase().includes(term))))
 
   const save = async () => {
@@ -80,12 +91,15 @@ export default function CatalogoTab({ biz }) {
     const data = {
       name: name.trim(), type, unit, details,
       price: num(price), cost: Math.round(custoTotal(type, form) * 100) / 100,
-      stock: type === 'produto' ? num(stock) : 0,
     }
     setSaving(true)
     try {
       if (id) await bizAPI.updateProduct(id, data)
-      else await bizAPI.addProduct(userId, data)
+      else {
+        // o saldo só muda por movimento, para ficar no histórico
+        const created = await bizAPI.addProduct(userId, { ...data, stock: 0 })
+        if (type === 'produto' && num(stock)) await bizAPI.addStockMove(userId, { product_id: created.id, qty: num(stock), kind: 'inicial' })
+      }
       setEdit(null)
       await reload()
       addToast(id ? 'Alterações salvas' : `${type === 'produto' ? 'Produto' : 'Serviço'} cadastrado`)
@@ -121,6 +135,9 @@ export default function CatalogoTab({ biz }) {
     )
   }
 
+  const stockProduct = products.find(p => p.id === stockId)
+  if (stockProduct) return <EstoquePanel product={stockProduct} userId={userId} reload={reload} addToast={addToast} onClose={() => setStockId(null)} />
+
   if (edit) {
     const cost = custoTotal(edit.type, edit.form)
     const price = num(edit.form.price)
@@ -131,7 +148,7 @@ export default function CatalogoTab({ biz }) {
         {SECOES[edit.type].map(([titulo, campos]) => (
           <div key={titulo} style={{ marginBottom: 14 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: '#60a5fa', margin: '6px 0 8px' }}>{titulo}</div>
-            <div className="g2" style={{ gap: 8 }}>{campos.map(renderField)}</div>
+            <div className="g2" style={{ gap: 8 }}>{campos.filter(c => !(edit.id && c[0] === 'stock')).map(renderField)}</div>
           </div>
         ))}
         <div style={{ fontSize: 13, color: '#94a3b8', marginBottom: 12, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
@@ -158,6 +175,16 @@ export default function CatalogoTab({ biz }) {
           <button key={v} className={`btn btn-sm ${filter === v ? 'btn-dark' : 'btn-ghost'}`} onClick={() => setFilter(v)}>{l}</button>
         ))}
       </div>
+      {itens.length > 0 && (
+        <div className="card" style={{ marginBottom: 10 }}>
+          <div className="card-title">📊 Estoque</div>
+          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, color: '#94a3b8', marginBottom: 8 }}>
+            <span>Valor no custo: <b style={{ color: '#f1f5f9' }}>{R$(valorCusto)}</b></span>
+            <span>Valor de venda: <b style={{ color: '#4ade80' }}>{R$(valorVenda)}</b></span>
+          </div>
+          <button className={`btn btn-sm ${onlyLow ? 'btn-dark' : 'btn-ghost'}`} onClick={() => setOnlyLow(v => !v)}>⚠️ Repor: {faltando} {faltando === 1 ? 'produto' : 'produtos'}</button>
+        </div>
+      )}
       {products.length > 0 && <input className="input" style={{ marginBottom: 10 }} placeholder="🔍 Buscar por nome, código ou categoria" value={search} onChange={e => setSearch(e.target.value)} />}
 
       {filtered.length === 0 ? (
@@ -168,7 +195,7 @@ export default function CatalogoTab({ biz }) {
       ) : filtered.map(p => {
         const d = p.details || {}
         const margem = num(p.price) > 0 ? (num(p.price) - num(p.cost)) / num(p.price) * 100 : null
-        const baixo = p.type === 'produto' && num(d.min_stock) > 0 && num(p.stock) <= num(d.min_stock)
+        const baixo = emFalta(p)
         return (
           <div key={p.id} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.08)', padding: '12px 14px', marginBottom: 8, display: 'flex', gap: 8, alignItems: 'flex-start' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -179,9 +206,10 @@ export default function CatalogoTab({ biz }) {
                 {margem !== null && <span style={{ color: margem >= 30 ? '#4ade80' : '#f59e0b' }}>{margem.toFixed(0)}% margem</span>}
               </div>
               <div style={{ fontSize: 11, color: baixo ? '#f59e0b' : '#94a3b8', marginTop: 3 }}>
-                {[d.code, d.category, p.unit, p.type === 'produto' ? `Estoque: ${num(p.stock)}${baixo ? ' ⚠️ baixo' : ''}` : d.deadline].filter(Boolean).join(' · ')}
+                {[d.code, d.category, p.unit, p.type === 'produto' ? `Estoque: ${num(p.stock)}${baixo ? (num(p.stock) <= 0 ? ' ⚠️ zerado' : ' ⚠️ baixo') : ''}` : d.deadline].filter(Boolean).join(' · ')}
               </div>
             </div>
+            {p.type === 'produto' && <button onClick={() => setStockId(p.id)} aria-label={`Estoque de ${p.name}`} className="btn btn-ghost btn-sm" style={{ fontSize: 11 }}>Estoque</button>}
             <button onClick={() => setEdit({ id: p.id, type: p.type === 'servico' ? 'servico' : 'produto', form: paraForm(p) })} aria-label={`Editar ${p.name}`} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 15 }}>✏️</button>
             <button onClick={() => remove(p)} aria-label={`Remover ${p.name}`} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', fontSize: 16 }}>🗑</button>
           </div>

@@ -307,6 +307,9 @@ function VendasTab({ biz }) {
 
   const handleSave = async () => {
     if (totalSale <= 0) { addToast('Adicione ao menos um item', 'error'); return }
+    const falta = products.filter(p => p.type === 'produto' &&
+      items.reduce((s, it) => s + (it.product_id === p.id ? (parseFloat(it.quantity) || 0) : 0), 0) > (parseFloat(p.stock) || 0))
+    if (falta.length && !window.confirm(`Estoque insuficiente: ${falta.map(p => `${p.name} (tem ${parseFloat(p.stock) || 0})`).join(', ')}. Registrar mesmo assim?`)) return
     setSaving(true)
     try {
       const saleItems = items.filter(it => (parseFloat(it.quantity) || 0) > 0).map(it => ({
@@ -335,6 +338,7 @@ function VendasTab({ biz }) {
     catch { addToast('Erro', 'error') }
   }
   const handleDelete = async (id) => {
+    if (!window.confirm('Excluir esta venda? Os produtos dela voltam para o estoque.')) return
     try { await bizAPI.deleteSale(id); await reload(); addToast('Venda excluída') }
     catch { addToast('Erro', 'error') }
   }
@@ -398,7 +402,7 @@ function VendasTab({ biz }) {
                   <label className="label">Produto/Serviço</label>
                   <select className="input" value={it.product_id} onChange={e => handleItemChange(idx, 'product_id', e.target.value)}>
                     <option value="">Avulso / Digitar</option>
-                    {products.map(p => <option key={p.id} value={p.id}>{p.name} — {R$(p.price)}</option>)}
+                    {products.map(p => <option key={p.id} value={p.id}>{p.name} — {R$(p.price)}{p.type === 'produto' ? ` (estoque: ${parseFloat(p.stock) || 0})` : ''}</option>)}
                   </select>
                 </div>
               )}
