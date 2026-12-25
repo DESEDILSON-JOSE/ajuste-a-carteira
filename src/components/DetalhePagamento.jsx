@@ -51,7 +51,7 @@ export default function DetalhePagamento({ txs, fatura }) {
       <div className="card-title">💳 Por Tipo de Pagamento</div>
       <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 10 }}>Toque em uma forma para ver o que foi gasto.</div>
       {fatura && <FechamentoCartao />}
-      {fatura?.dia && <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 10 }}>Cartão de Crédito: fatura que fecha {periodoDa(fatura.ym, fatura.dia).fecha}, {periodoDa(fatura.ym, fatura.dia).texto}.</div>}
+      {fatura?.dia && <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 10 }}>Cartão de Crédito: fatura que fecha {periodoDa(fatura.ym, fatura.dia).fecha}, {periodoDa(fatura.ym, fatura.dia).texto}, mais as parcelas e fixos do mês.</div>}
       <div className="g2">
         {[...PRINCIPAIS, ...outras].map(nome => {
           const lista = txs.filter(t => conta(t) === nome)
