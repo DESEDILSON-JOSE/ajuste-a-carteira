@@ -2,6 +2,8 @@ import { useMemo } from 'react'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
 import { useApp } from '../context/AppContext'
 import UserHeader from '../components/UserHeader'
+import FechamentoCartao from '../components/FechamentoCartao'
+import { CARTAO, faturaDe, periodoDa, somaMes } from '../utils/fatura'
 import { R$, fmtDate, CAT_COLOR, CAT_ICON, MONTHS, todayStr, byRecent } from '../utils/formatters'
 
 const RADIAN = Math.PI / 180
@@ -123,11 +125,18 @@ export default function DashboardScreen() {
     // Faturas em aberto: uma por mês, até o mês selecionado
     const selYm = `${selY}-${String(selM).padStart(2, '0')}`
     const bills = {}
+    const fechamento = profile?.card_closing_day || null
     transactions
-      .filter(t => t.type === 'expense' && t.account === 'Cartão de Crédito' && !t.paid && t.date.slice(0, 7) <= selYm)
-      .forEach(t => { (bills[t.date.slice(0, 7)] ||= []).push(t) })
+      .filter(t => t.type === 'expense' && t.account === CARTAO && !t.paid)
+      .forEach(t => {
+        const ym = faturaDe(t.date, fechamento)
+        // além do mês escolhido, mostra a fatura seguinte se o período dela já começou
+        const seguinte = fechamento && ym === somaMes(selYm, 1) && periodoDa(ym, fechamento).inicio <= today
+        if (ym <= selYm || seguinte) (bills[ym] ||= []).push(t)
+      })
     const openBills = Object.entries(bills).sort((a, b) => a[0].localeCompare(b[0])).map(([ym, txs]) => ({
       ym, ids: txs.map(t => t.id), total: txs.reduce((s, t) => s + t.value, 0),
+      periodo: fechamento ? periodoDa(ym, fechamento) : null,
     }))
     // Saldo acumulado: usa start_month definido pelo usuário, ou created_at como fallback
     const appStartRaw = profile?.start_month
@@ -153,7 +162,7 @@ export default function DashboardScreen() {
       openBills,
       last8: [...monthTxs].sort(byRecent).slice(0, 8),
     }
-  }, [transactions, selM, selY, today])
+  }, [transactions, selM, selY, today, profile])
 
   const variation = balance - prevBalance
   const catData = Object.entries(byCategory).sort((a, b) => b[1] - a[1])
@@ -272,9 +281,11 @@ export default function DashboardScreen() {
               <div>
                 <div className="card-title" style={{ color: '#a78bfa', marginBottom: 2 }}>💳 Fatura de {MONTHS[Number(bill.ym.slice(5)) - 1]} {bill.ym.slice(0, 4)}</div>
                 <div style={{ fontSize: 11, color: '#f87171' }}>{bill.ids.length} em aberto</div>
+                {bill.periodo && <div style={{ fontSize: 11, color: '#94a3b8' }}>Fecha {bill.periodo.fecha} · {bill.periodo.texto}</div>}
               </div>
               <div style={{ fontSize: 20, fontWeight: 700, color: '#c4b5fd' }}>{R$(bill.total)}</div>
             </div>
+            {bill === openBills[0] && <FechamentoCartao />}
             <button
               onClick={() => { if (window.confirm(`Pagar a fatura de ${R$(bill.total)}?`)) payCardBill(bill.ids) }}
               style={{ width: '100%', background: 'linear-gradient(135deg, #7c3aed, #5b21b6)', border: 'none', color: '#fff', borderRadius: 10, padding: '12px', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}
